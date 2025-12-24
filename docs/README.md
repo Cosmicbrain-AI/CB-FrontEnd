@@ -31,3 +31,6 @@ If you are new to the repo, start here:
 
 8) **Runtime pinning**
    - `NODE_VERSIONING.md`
+
+9) **Python environment**
+   - `PYTHON_ENVIRONMENT.md`
