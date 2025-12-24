@@ -34,3 +34,6 @@ If you are new to the repo, start here:
 
 9) **Python environment**
    - `PYTHON_ENVIRONMENT.md`
+
+10) **Dependency policy**
+   - `DEPENDENCY_POLICY.md`
