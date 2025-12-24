@@ -12,6 +12,17 @@ import {
   type VlaOutput,
   type InsertVlaOutput
 } from "@shared/schema";
+import { getDb } from "./db";
+import { and, desc, eq } from "drizzle-orm";
+
+type StorageBackend = "memory" | "db";
+
+function getStorageBackend(): StorageBackend {
+  const raw = process.env.STORAGE_BACKEND;
+  if (!raw) return "memory";
+  if (raw === "memory" || raw === "db") return raw;
+  throw new Error(`Invalid STORAGE_BACKEND: ${raw}`);
+}
 
 export interface IStorage {
   // Video operations
@@ -168,4 +179,145 @@ export class MemStorage implements IStorage {
   }
 }
 
-export const storage = new MemStorage();
+export class DbStorage implements IStorage {
+  async createVideo(insertVideo: InsertVideo): Promise<Video> {
+    const db = getDb();
+    const [video] = await db.insert(videos).values(insertVideo).returning();
+    return video;
+  }
+
+  async getVideo(id: number): Promise<Video | undefined> {
+    const db = getDb();
+    const [video] = await db.select().from(videos).where(eq(videos.id, id)).limit(1);
+    return video;
+  }
+
+  async getAllVideos(): Promise<Video[]> {
+    const db = getDb();
+    return db.select().from(videos).orderBy(desc(videos.uploadedAt));
+  }
+
+  async deleteVideo(id: number): Promise<void> {
+    const db = getDb();
+    await db.delete(videos).where(eq(videos.id, id));
+  }
+
+  async createProcessingJob(insertJob: InsertProcessingJob): Promise<ProcessingJob> {
+    const db = getDb();
+
+    const normalizedJob: InsertProcessingJob = {
+      ...insertJob,
+      status: insertJob.status ?? "pending",
+      progress: insertJob.progress ?? null,
+      parameters: insertJob.parameters ?? null,
+      result: insertJob.result ?? null,
+    };
+
+    const [job] = await db.insert(processingJobs).values(normalizedJob).returning();
+    return job;
+  }
+
+  async getProcessingJob(id: number): Promise<ProcessingJob | undefined> {
+    const db = getDb();
+    const [job] = await db
+      .select()
+      .from(processingJobs)
+      .where(eq(processingJobs.id, id))
+      .limit(1);
+    return job;
+  }
+
+  async getAllProcessingJobs(): Promise<ProcessingJob[]> {
+    const db = getDb();
+    return db.select().from(processingJobs).orderBy(desc(processingJobs.createdAt));
+  }
+
+  async updateProcessingJob(
+    id: number,
+    updates: Partial<ProcessingJob>,
+  ): Promise<ProcessingJob | undefined> {
+    const db = getDb();
+
+    // Normalize undefined → null for nullable cols.
+    const normalizedUpdates: Partial<ProcessingJob> = {
+      ...updates,
+      // `progress` is nullable in DB; if caller omits it, keep it undefined so we don't overwrite.
+      // If caller provides a number (including 0), persist it.
+      ...(updates.progress === undefined ? {} : { progress: updates.progress }),
+      // Nullable JSON columns: normalize undefined to null only when explicitly provided.
+      ...(updates.parameters === undefined ? {} : { parameters: updates.parameters ?? null }),
+      ...(updates.result === undefined ? {} : { result: updates.result ?? null }),
+      updatedAt: new Date(),
+    };
+
+    const [job] = await db
+      .update(processingJobs)
+      .set(normalizedUpdates)
+      .where(eq(processingJobs.id, id))
+      .returning();
+    return job;
+  }
+
+  async getJobsByVideoId(videoId: number): Promise<ProcessingJob[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(processingJobs)
+      .where(eq(processingJobs.videoId, videoId))
+      .orderBy(desc(processingJobs.createdAt));
+  }
+
+  async createSyntheticVariation(
+    insertVariation: InsertSyntheticVariation,
+  ): Promise<SyntheticVariation> {
+    const db = getDb();
+    const normalizedVariation: InsertSyntheticVariation = {
+      ...insertVariation,
+      description: insertVariation.description ?? null,
+    };
+    const [variation] = await db
+      .insert(syntheticVariations)
+      .values(normalizedVariation)
+      .returning();
+    return variation;
+  }
+
+  async getVariationsByJobId(jobId: number): Promise<SyntheticVariation[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(syntheticVariations)
+      .where(eq(syntheticVariations.jobId, jobId))
+      .orderBy(desc(syntheticVariations.createdAt));
+  }
+
+  async createVlaOutput(insertOutput: InsertVlaOutput): Promise<VlaOutput> {
+    const db = getDb();
+    const normalizedOutput: InsertVlaOutput = {
+      ...insertOutput,
+      episodes: insertOutput.episodes ?? null,
+      actions: insertOutput.actions ?? null,
+      duration: insertOutput.duration ?? null,
+    };
+
+    const [output] = await db.insert(vlaOutputs).values(normalizedOutput).returning();
+    return output;
+  }
+
+  async getVlaOutputsByJobId(jobId: number): Promise<VlaOutput[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(vlaOutputs)
+      .where(eq(vlaOutputs.jobId, jobId))
+      .orderBy(desc(vlaOutputs.createdAt));
+  }
+}
+
+export function createStorage(): IStorage {
+  const backend = getStorageBackend();
+  if (backend === "db") return new DbStorage();
+  return new MemStorage();
+}
+
+export const storage = createStorage();

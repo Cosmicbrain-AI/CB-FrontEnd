@@ -37,3 +37,6 @@ If you are new to the repo, start here:
 
 10) **Dependency policy**
    - `DEPENDENCY_POLICY.md`
+
+11) **Observability + analytics**
+   - `OBSERVABILITY_AND_ANALYTICS.md`

@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: cb_postgres
+    environment:
+      POSTGRES_USER: cb
+      POSTGRES_PASSWORD: cb
+      POSTGRES_DB: cb
+    ports:
+      - "5432:5432"
+    volumes:
+      - cb_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  cb_postgres_data:
+
