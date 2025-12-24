@@ -17,9 +17,18 @@ This doc is written so any dev can get productive quickly.
 - npm 9+
 - Docker (recommended) for Postgres and SuperTokens locally
 
+We strongly recommend using **nvm** (Node Version Manager) and the repo-pinned Node version.
+
 ---
 
 ## 2) Install dependencies
+
+Use the repo Node version:
+
+```bash
+source ~/.nvm/nvm.sh
+nvm use
+```
 
 ```bash
 npm ci
@@ -60,4 +69,3 @@ npm run build
 
 Notes:
 - `test` and `smoke` targets will be introduced in PR0002.
-

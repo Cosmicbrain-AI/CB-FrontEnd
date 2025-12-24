@@ -14,6 +14,21 @@ exactly where we left off.
 
 ---
 
+## Trunk strategy: `staging` (integration) and `main` (release)
+
+This repo uses a two-branch trunk model:
+
+- `staging`: **integration trunk**. All feature/task branches are based on `staging` and merged back into `staging`.
+- `main`: **release branch**. We fast-forward `main` to the current `staging` only when explicitly instructed (e.g. milestone cut).
+
+Rules:
+- `staging` must be **always green**.
+- `main` must be **always green**.
+- No long-lived divergence: `main` advances by fast-forward from `staging`.
+- Local-only: we can keep this workflow entirely local until we decide to push.
+
+---
+
 ## Golden commands (required before merging)
 
 This repo is Node/TypeScript. The equivalents of `make test` / `make smoke` are:
@@ -67,6 +82,7 @@ Examples:
 Create the branch:
 
 ```bash
+git checkout staging
 git checkout -b task/0001-dev-standards-docs
 ```
 
@@ -116,6 +132,7 @@ PR description should include:
 ### 6) Review and merge
 
 Rules:
+- `staging` must be green.
 - `main` must be green.
 - Prefer squash merge unless commit history is meaningful.
 - Delete the branch after merge.
@@ -126,9 +143,9 @@ When executing a series of PRs (0001..0020), **do not stack unmerged PRs on top 
 
 Instead:
 
-1. Create branch for PR N from `main`.
-2. Finish PR N, run tests, merge it into `main`.
-3. Create branch for PR N+1 from the updated `main`.
+1. Create branch for PR N from `staging`.
+2. Finish PR N, run tests, merge it into `staging`.
+3. Create branch for PR N+1 from the updated `staging`.
 
 This keeps branches small, avoids long-lived rebases, and reduces merge conflicts.
 
@@ -144,3 +161,15 @@ git branch -d task/NNNN-your-branch
 
 Important: do **not** push to origin unless instructed.
 
+---
+
+## Release step (fast-forward `main`)
+
+Only when explicitly instructed:
+
+```bash
+git checkout main
+git merge --ff-only staging
+```
+
+This preserves a clean history where `main` is a series of milestone fast-forwards.
