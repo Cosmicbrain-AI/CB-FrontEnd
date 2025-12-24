@@ -4,7 +4,7 @@ This repo is built as a full-stack TypeScript app:
 
 - React (Vite) frontend
 - Express API server
-- Postgres via Drizzle (will be wired in PR0003)
+- Postgres via Drizzle (wired; optional via `STORAGE_BACKEND=db`)
 - SuperTokens self-hosted auth (wired in PR0004)
 
 This doc is written so any dev can get productive quickly.
@@ -38,11 +38,12 @@ npm ci
 
 ## 3) Environment variables
 
-Create `.env` (do not commit) based on `.env.example` (added in later PRs).
+Create `.env` (do not commit) based on `.env.example`.
 
-For now, the server starts without DB/auth, but future PRs will require:
+For now, the server defaults to in-memory storage, but DB-backed storage is available:
 
-- `DATABASE_URL=postgres://...`
+- `STORAGE_BACKEND=memory|db`
+- `DATABASE_URL=postgres://...` (required when `STORAGE_BACKEND=db`)
 - `SUPERTOKENS_CONNECTION_URI=http://localhost:3567`
 - `SUPERTOKENS_API_KEY=...` (if configured)
 
@@ -55,6 +56,25 @@ npm run dev
 ```
 
 This runs the Express server in development mode, which mounts Vite middleware and serves the SPA.
+
+### Optional: run Postgres locally (for DB storage)
+
+```bash
+docker compose up -d postgres
+```
+
+Then set in `.env`:
+
+```bash
+STORAGE_BACKEND=db
+DATABASE_URL=postgres://cb:cb@localhost:5432/cb
+```
+
+Apply schema:
+
+```bash
+npm run db:push
+```
 
 ---
 
