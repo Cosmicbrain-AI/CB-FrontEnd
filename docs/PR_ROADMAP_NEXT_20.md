@@ -1,0 +1,330 @@
+# PR roadmap: next 20 PRs (Phase I investor MVP)
+
+This is the authoritative, sequential roadmap for building **Phase I** (investor MVP)
+from the current codebase.
+
+It mirrors the `../mujoco_test/docs/PR_ROADMAP_NEXT_10.md` structure:
+- Each PR is **small**, mergeable, and testable.
+- We follow the **sequential PR rule**: PR N+1 is branched from `main` after PR N is merged.
+- `main` is always green.
+- Local-only: do not push to origin unless explicitly instructed.
+
+## Primary outcome by PR0020
+
+> End-to-end investor demo:
+> seller applies → admin approves → seller uploads → run completes → seller publishes listing →
+> buyer purchases (mock checkout) → entitlement minted → buyer downloads bundle.
+
+**Key platform decisions already locked in:**
+- Storage: **GCS** for GB-scale files; local disk as dev backend behind an interface.
+- Auth: **SuperTokens (self-hosted)** for end-user auth; **GCP IAM** only for backend-to-GCS.
+- Payments: **MockPaymentProvider first** (Stripe deferred until keys are provided).
+- Pipeline: filesystem/object-store **artifact contract** (video2robot-style stage outputs).
+
+---
+
+## PR 0001: Developer standards + docs pack (this PR)
+
+Goal: make this repo “future-dev ready” with the same discipline as `mujoco_test`.
+
+Deliverables:
+- `docs/DEVELOPMENT_WORKFLOW.md`
+- `docs/ASSUMPTIONS_AND_DEFINITIONS.md`
+- `docs/ARCHITECTURE.md`
+- `docs/SECURITY.md`
+- `docs/LOCAL_DEV_SETUP.md`
+- `docs/ARTIFACT_CONTRACT.md`
+- `docs/AUTH_SUPERTOKENS.md`
+- `docs/STORAGE_GCS.md`
+- `docs/INVESTOR_DEMO_RUNBOOK.md`
+- `.github/pull_request_template.md`
+- `docs/PR_ROADMAP_NEXT_20.md` (this file)
+
+Acceptance criteria:
+- Docs clearly define the system, the workflow, and the next PRs.
+
+Test plan:
+- `npm run check`
+
+---
+
+## PR 0002: CI + test harness skeleton
+
+Goal: enforce always-green main via local tests and CI (even if not pushed).
+
+Deliverables:
+- Add Vitest + Supertest
+- Add `npm run test`
+- Add `npm run smoke` (initial stub)
+- Add GitHub Actions workflow running `npm ci && npm run check && npm run test`
+
+Acceptance criteria:
+- `npm run test` passes locally.
+
+Test plan:
+- `npm run test`
+- `npm run check`
+
+---
+
+## PR 0003: Postgres + Drizzle DB wiring
+
+Goal: replace in-memory storage with real persistence.
+
+Deliverables:
+- `server/db.ts` Drizzle connection
+- Storage implementation using Drizzle for existing entities:
+  - videos
+  - processing_jobs
+  - synthetic_variations
+  - vla_outputs
+- Keep API behavior identical to today.
+
+Acceptance criteria:
+- Upload a video, refresh page: data persists across server restart.
+
+Test plan:
+- `npm run test`
+
+---
+
+## PR 0004: SuperTokens (self-hosted) auth integration
+
+Goal: real, secure auth & sessions.
+
+Deliverables:
+- SuperTokens core + Node + React integration
+- Auth routes wired (sign in/up), plus session verification middleware
+- `GET /api/auth/me` endpoint
+- DB table `users` (app-level user profile keyed by SuperTokens userId)
+- Role model: buyer/seller/admin + sellerStatus
+
+Acceptance criteria:
+- User can sign up/in, refresh persists, `/api/auth/me` returns identity.
+
+Test plan:
+- `npm run test` (auth integration tests)
+
+---
+
+## PR 0005: Seller application + waitlist gating (backend)
+
+Goal: seller onboarding policy.
+
+Deliverables:
+- DB: `seller_applications` table
+- API:
+  - `POST /api/seller/apply`
+  - `GET /api/seller/application`
+- Middleware `requireApprovedSeller` gating upload/listing endpoints.
+
+Acceptance criteria:
+- Non-approved sellers cannot upload or publish.
+
+Test plan:
+- `npm run test` (RBAC gating)
+
+---
+
+## PR 0006: Admin endpoints for seller verification (backend)
+
+Goal: admin can approve/reject sellers.
+
+Deliverables:
+- Admin endpoints:
+  - list applications
+  - approve/reject
+  - suspend seller
+- Admin bootstrap strategy documented.
+
+Acceptance criteria:
+- Admin can approve seller; sellerStatus updates to approved.
+
+Test plan:
+- `npm run test`
+
+---
+
+## PR 0007: Frontend auth pages + session-aware nav
+
+Goal: integrate auth UX without changing the design language.
+
+Deliverables:
+- `/auth/sign-in`, `/auth/sign-up`
+- Global session hook (`useSession`)
+- Header shows correct links based on auth/role/sellerStatus.
+
+Acceptance criteria:
+- Signed-out: sees sign-in
+- Signed-in: sees marketplace/purchases
+
+Test plan:
+- manual smoke; optionally add RTL tests later
+
+---
+
+## PR 0008: Seller application UI
+
+Goal: seller can apply and see waitlist status.
+
+Deliverables:
+- `/seller/apply` form
+- `/seller/waitlist` status view
+
+Acceptance criteria:
+- Seller submits application; status persists.
+
+---
+
+## PR 0009: Admin portal UI (seller applications)
+
+Goal: admin can approve sellers through UI.
+
+Deliverables:
+- `/admin` landing
+- `/admin/seller-applications` queue
+
+Acceptance criteria:
+- Admin approves a seller; seller becomes approved and can access seller portal.
+
+---
+
+## PR 0010: Owner-scoped uploads + runs + listing gating
+
+Goal: tie uploaded videos and runs to a seller.
+
+Deliverables:
+- Schema updates: add `ownerId` to videos and processing runs
+- Update upload and job creation endpoints to attach owner
+- Restrict seller operations to owner
+
+Acceptance criteria:
+- Seller can only see their own uploads/runs.
+
+---
+
+## PR 0011: Artifact contract + bundle entity + bundle generation stub
+
+Goal: pipeline outputs are standardized artifacts.
+
+Deliverables:
+- `docs/ARTIFACT_CONTRACT.md` becomes normative
+- DB `bundles` table
+- On job completion, create run folder + manifest + placeholder bundle zip (local)
+
+Acceptance criteria:
+- Completed run has a bundle record and downloadable file.
+
+---
+
+## PR 0012: Listings model + seller listing CRUD
+
+Goal: make sellable products derived from bundles.
+
+Deliverables:
+- `listings` table (draft/published)
+- Seller APIs: create draft, edit, publish/unlist
+
+Acceptance criteria:
+- Approved seller can publish a listing.
+
+---
+
+## PR 0013: Seller portal UI (runs + listings)
+
+Goal: sellers can publish without touching API tools.
+
+Deliverables:
+- `/seller` dashboard
+- `/seller/runs` + run detail (show artifacts)
+- `/seller/listings` + edit page
+
+Acceptance criteria:
+- Seller can create/publish listing from a completed run.
+
+---
+
+## PR 0014: Marketplace APIs
+
+Goal: buyer can browse published listings.
+
+Deliverables:
+- `GET /api/marketplace/listings`
+- `GET /api/marketplace/listings/:id`
+- basic search/filter fields
+
+---
+
+## PR 0015: Marketplace UI + listing detail
+
+Goal: buyer can browse and view listing page.
+
+Deliverables:
+- `/marketplace`
+- `/listing/:id`
+- view counter increment
+
+---
+
+## PR 0016: Orders + payments provider (mock checkout)
+
+Goal: prove the purchase loop without Stripe keys.
+
+Deliverables:
+- `orders` table
+- `PaymentProvider` interface
+- `MockPaymentProvider`
+- `POST /api/checkout/:listingId`
+- UI: `/checkout/mock/:orderId` with “Pay” button
+
+Acceptance criteria:
+- Buyer can complete a mock purchase and get an entitlement.
+
+---
+
+## PR 0017: Entitlements + buyer purchases page
+
+Goal: buyer can see entitlements.
+
+Deliverables:
+- `entitlements` table
+- `GET /api/me/purchases`
+- `/account/purchases` UI
+
+---
+
+## PR 0018: Download delivery (local + GCS-ready)
+
+Goal: entitlement-gated downloads with signed URL approach.
+
+Deliverables:
+- Download token/signing util
+- `POST /api/bundles/:id/signed-download`
+- `GET /api/downloads/:id?token=...`
+- Log download events
+
+---
+
+## PR 0019: GCS BlobStore implementation + resumable upload (hosted path)
+
+Goal: make large uploads production-grade.
+
+Deliverables:
+- `GcsBlobStore` using service account / workload identity
+- Resumable upload session endpoint (direct-to-GCS)
+- Presigned download URL endpoint (optional)
+
+---
+
+## PR 0020: Investor demo harness + runbook automation
+
+Goal: reproducible investor demo.
+
+Deliverables:
+- `docs/INVESTOR_DEMO_RUNBOOK.md` finalized
+- `npm run demo:seed` (admin + seller + buyer)
+- `npm run smoke` runs core happy-path APIs
+
+Acceptance criteria:
+- One command + runbook reproduces the demo.
+

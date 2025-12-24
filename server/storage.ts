@@ -83,9 +83,20 @@ export class MemStorage implements IStorage {
   async createProcessingJob(insertJob: InsertProcessingJob): Promise<ProcessingJob> {
     const id = this.currentJobId++;
     const now = new Date();
+    // Drizzle types for nullable columns are `T | null` (not `undefined`).
+    // Zod insert schemas may leave optional fields undefined.
+    // Normalize here to satisfy strict TS.
+    const normalizedProgress = insertJob.progress ?? null;
+    const normalizedStatus = insertJob.status ?? "pending";
+    const normalizedParameters = insertJob.parameters ?? null;
+    const normalizedResult = insertJob.result ?? null;
     const job: ProcessingJob = { 
-      ...insertJob, 
+      ...insertJob,
       id, 
+      progress: normalizedProgress,
+      status: normalizedStatus,
+      parameters: normalizedParameters,
+      result: normalizedResult,
       createdAt: now,
       updatedAt: now
     };
@@ -120,9 +131,11 @@ export class MemStorage implements IStorage {
 
   async createSyntheticVariation(insertVariation: InsertSyntheticVariation): Promise<SyntheticVariation> {
     const id = this.currentVariationId++;
+    const normalizedDescription = insertVariation.description ?? null;
     const variation: SyntheticVariation = { 
       ...insertVariation, 
       id, 
+      description: normalizedDescription,
       createdAt: new Date() 
     };
     this.syntheticVariations.set(id, variation);
@@ -135,9 +148,15 @@ export class MemStorage implements IStorage {
 
   async createVlaOutput(insertOutput: InsertVlaOutput): Promise<VlaOutput> {
     const id = this.currentVlaOutputId++;
+    const normalizedEpisodes = insertOutput.episodes ?? null;
+    const normalizedActions = insertOutput.actions ?? null;
+    const normalizedDuration = insertOutput.duration ?? null;
     const output: VlaOutput = { 
       ...insertOutput, 
       id, 
+      episodes: normalizedEpisodes,
+      actions: normalizedActions,
+      duration: normalizedDuration,
       createdAt: new Date() 
     };
     this.vlaOutputs.set(id, output);

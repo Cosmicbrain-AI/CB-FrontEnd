@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { getErrorMessage } from "./errors";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -62,7 +63,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const video = await storage.createVideo(result.data);
       res.json(video);
     } catch (error) {
-      res.status(500).json({ message: "Failed to upload video", error: error.message });
+      res.status(500).json({ message: "Failed to upload video", error: getErrorMessage(error) });
     }
   });
 
@@ -72,7 +73,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const videos = await storage.getAllVideos();
       res.json(videos);
     } catch (error) {
-      res.status(500).json({ message: "Failed to fetch videos", error: error.message });
+      res.status(500).json({ message: "Failed to fetch videos", error: getErrorMessage(error) });
     }
   });
 
@@ -94,7 +95,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.deleteVideo(id);
       res.json({ message: "Video deleted successfully" });
     } catch (error) {
-      res.status(500).json({ message: "Failed to delete video", error: error.message });
+      res.status(500).json({ message: "Failed to delete video", error: getErrorMessage(error) });
     }
   });
 
@@ -123,7 +124,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json(job);
     } catch (error) {
-      res.status(500).json({ message: "Failed to create synthetic job", error: error.message });
+      res.status(500).json({ message: "Failed to create synthetic job", error: getErrorMessage(error) });
     }
   });
 
@@ -152,7 +153,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.json(job);
     } catch (error) {
-      res.status(500).json({ message: "Failed to create VLA job", error: error.message });
+      res.status(500).json({ message: "Failed to create VLA job", error: getErrorMessage(error) });
     }
   });
 
@@ -162,7 +163,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const jobs = await storage.getAllProcessingJobs();
       res.json(jobs);
     } catch (error) {
-      res.status(500).json({ message: "Failed to fetch jobs", error: error.message });
+      res.status(500).json({ message: "Failed to fetch jobs", error: getErrorMessage(error) });
     }
   });
 
@@ -173,7 +174,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const variations = await storage.getVariationsByJobId(jobId);
       res.json(variations);
     } catch (error) {
-      res.status(500).json({ message: "Failed to fetch variations", error: error.message });
+      res.status(500).json({ message: "Failed to fetch variations", error: getErrorMessage(error) });
     }
   });
 
@@ -184,7 +185,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const outputs = await storage.getVlaOutputsByJobId(jobId);
       res.json(outputs);
     } catch (error) {
-      res.status(500).json({ message: "Failed to fetch VLA outputs", error: error.message });
+      res.status(500).json({ message: "Failed to fetch VLA outputs", error: getErrorMessage(error) });
     }
   });
 

@@ -1,0 +1,146 @@
+# Development workflow (branching, PRs, testing)
+
+This document defines the **standard, repeatable workflow** for developing in this repo.
+It intentionally mirrors the workflow in `../mujoco_test` so future devs can pick up
+exactly where we left off.
+
+## Core principles
+
+1. **Small PRs**: Prefer incremental changes that can be reviewed quickly.
+2. **Always green**: `main` must always pass required checks.
+3. **Reproducibility**: PR descriptions must include commands to reproduce results.
+4. **Sequential PRs (no stacking)**: When shipping a series of PRs, do not stack PRs.
+5. **Local-only by default**: **Do not push to origin** unless explicitly instructed.
+
+---
+
+## Golden commands (required before merging)
+
+This repo is Node/TypeScript. The equivalents of `make test` / `make smoke` are:
+
+```bash
+npm ci
+npm run check
+npm run test
+npm run smoke
+npm run build
+```
+
+Notes:
+- `npm run test` and `npm run smoke` will be added in PR0002.
+- Until PR0002 lands, `npm run check` is the minimum gate.
+
+---
+
+## Task → branch → PR lifecycle
+
+### 1) Define the task (PR scope)
+
+Before coding, write a short “PR task definition”:
+
+- **Goal**: what user-visible outcome are we delivering?
+- **Non-goals**: what is explicitly out of scope?
+- **Acceptance criteria**: how do we know it works?
+- **Test plan**: what commands must pass?
+
+Put this in the PR description (or in an issue).
+
+### 2) Create a branch
+
+We use **monotonic, sequential branch numbers** plus a short slug.
+
+Format:
+
+```
+task/NNNN-short-kebab-slug
+```
+
+Where:
+- `NNNN` is a 4-digit sequence (0001, 0002, 0003, ...)
+- slug is a short description of the change
+
+Examples:
+- `task/0001-dev-standards-docs`
+- `task/0004-auth-supertokens`
+- `task/0012-listings-model`
+
+Create the branch:
+
+```bash
+git checkout -b task/0001-dev-standards-docs
+```
+
+### 3) Implement with coherent commits
+
+Commit early and often, but keep commits coherent.
+
+Guidelines:
+- Prefer **imperative** messages:
+  - `feat: add seller application endpoints`
+  - `fix: enforce sellerStatus gating for uploads`
+  - `chore: add smoke test harness`
+- Avoid “WIP” commits on `main`. WIP commits are okay on task branches.
+
+### 4) Run validation locally
+
+Required before requesting review/merging:
+
+```bash
+npm run check
+npm run test
+npm run smoke
+```
+
+If build output is affected:
+
+```bash
+npm run build
+```
+
+### 5) Open a PR (local process)
+
+We use PR language even if we are working locally.
+
+PR title format:
+
+```
+[task/NNNN] Short title
+```
+
+PR description should include:
+- Task definition
+- Summary of changes
+- Test plan output (paste commands run)
+- Follow-ups (explicitly listed)
+
+### 6) Review and merge
+
+Rules:
+- `main` must be green.
+- Prefer squash merge unless commit history is meaningful.
+- Delete the branch after merge.
+
+#### Sequential PR rule (avoid rebases)
+
+When executing a series of PRs (0001..0020), **do not stack unmerged PRs on top of each other**.
+
+Instead:
+
+1. Create branch for PR N from `main`.
+2. Finish PR N, run tests, merge it into `main`.
+3. Create branch for PR N+1 from the updated `main`.
+
+This keeps branches small, avoids long-lived rebases, and reduces merge conflicts.
+
+### 7) Post-merge hygiene
+
+After merging into `main`:
+
+```bash
+git checkout main
+git pull --ff-only  # only if origin updates are explicitly desired
+git branch -d task/NNNN-your-branch
+```
+
+Important: do **not** push to origin unless instructed.
+

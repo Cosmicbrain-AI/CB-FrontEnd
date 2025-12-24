@@ -1,0 +1,127 @@
+# Security posture (Phase I)
+
+This document captures the security principles and concrete measures we implement.
+It is written to support “production evidence” demos and safe iteration.
+
+Security is not a feature; it is an architecture constraint.
+
+---
+
+## 1) Threat model (what we defend against)
+
+### Core assets
+- Supplier uploads (GB-scale video and optional sensor streams)
+- Processed bundles (sellable dataset artifacts)
+- Buyer entitlements (who can download what)
+- Admin privileges (seller approval, listing moderation)
+
+### Adversaries
+- Unauthorized buyers attempting to download paid bundles
+- Malicious sellers attempting to access other sellers’ data
+- Credential stuffing / brute force
+- Session hijacking / CSRF
+- Abuse of upload endpoints (DoS via huge files)
+
+---
+
+## 2) Authentication
+
+We use **SuperTokens (self-hosted)** for end-user authentication and session management.
+
+Design principles:
+- Keep identity and session rotation in a dedicated, vetted system.
+- Keep business authorization state (roles, sellerStatus) in our DB.
+
+Future:
+- Add SSI/Web3 login as an additional credential linked to the same internal user.
+
+---
+
+## 3) Authorization
+
+We implement strict RBAC:
+- `buyer`, `seller`, `admin`
+
+And seller verification gating:
+- Seller actions require `sellerStatus=approved`
+
+Every endpoint must have explicit access checks.
+
+---
+
+## 4) Session security
+
+When using cookie-based sessions:
+- Cookies are `httpOnly`
+- `secure` enabled in hosted environments
+- `sameSite=Lax` by default (upgrade to Strict where safe)
+- Session rotation on privilege changes (login, seller approval)
+
+---
+
+## 5) Upload security (GB-scale)
+
+Large file best practice:
+- Browser uploads directly to GCS via resumable sessions.
+- Backend mints upload session / signed URLs.
+
+Controls:
+- Enforce max upload size per plan
+- Validate mime types and basic headers
+- Rate limit upload session creation
+
+---
+
+## 6) Download security
+
+Golden rule:
+> Buyers never receive bucket credentials.
+
+Download flow:
+1) Buyer requests download
+2) Server verifies entitlement
+3) Server returns either:
+   - signed download token that proxies through server, OR
+   - GCS signed URL
+
+Controls:
+- Short TTL on signed URLs/tokens
+- Log all download events
+- Optional: limit downloads per entitlement per day
+
+---
+
+## 7) Data isolation
+
+All seller-owned resources are scoped by ownerId:
+- videos
+- runs
+- bundles
+- listings
+
+Never query by `id` without verifying ownership.
+
+---
+
+## 8) Secrets management
+
+Never commit secrets.
+
+Hosted (GCP) best practice:
+- Use Workload Identity for backend → GCS (no long-lived keys).
+- Store remaining secrets in Secret Manager.
+
+Local dev:
+- `.env` and `.env.example`.
+
+---
+
+## 9) Audit logs
+
+We maintain an audit log for:
+- seller approvals/rejections/suspensions
+- listing publish/unlist
+- entitlement revocations
+
+This supports investigations and investor “evidence”.
+
