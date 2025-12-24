@@ -5,8 +5,9 @@ from the current codebase.
 
 It mirrors the `../mujoco_test/docs/PR_ROADMAP_NEXT_10.md` structure:
 - Each PR is **small**, mergeable, and testable.
-- We follow the **sequential PR rule**: PR N+1 is branched from `main` after PR N is merged.
-- `main` is always green.
+- We follow the **sequential PR rule**: PR N+1 is branched from `staging` after PR N is merged.
+- `staging` is always green.
+- `main` is always green (release branch).
 - Local-only: do not push to origin unless explicitly instructed.
 
 ## Primary outcome by PR0020
@@ -20,6 +21,12 @@ It mirrors the `../mujoco_test/docs/PR_ROADMAP_NEXT_10.md` structure:
 - Auth: **SuperTokens (self-hosted)** for end-user auth; **GCP IAM** only for backend-to-GCS.
 - Payments: **MockPaymentProvider first** (Stripe deferred until keys are provided).
 - Pipeline: filesystem/object-store **artifact contract** (video2robot-style stage outputs).
+
+## Branch strategy
+
+- All PR branches are created from `staging`.
+- Each PR merges into `staging`.
+- `main` is fast-forwarded from `staging` only when explicitly instructed.
 
 ---
 
@@ -327,4 +334,3 @@ Deliverables:
 
 Acceptance criteria:
 - One command + runbook reproduces the demo.
-

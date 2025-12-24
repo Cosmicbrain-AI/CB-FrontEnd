@@ -29,3 +29,5 @@ If you are new to the repo, start here:
    - `LOCAL_DEV_SETUP.md`
    - `INVESTOR_DEMO_RUNBOOK.md`
 
+8) **Runtime pinning**
+   - `NODE_VERSIONING.md`
