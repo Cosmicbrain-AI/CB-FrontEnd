@@ -39,6 +39,10 @@ const upload = multer({
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Health (used by smoke tests and hosting readiness checks)
+  app.get("/api/healthz", (_req, res) => {
+    res.json({ status: "ok" });
+  });
   
   // Upload video
   app.post("/api/videos/upload", upload.single("video"), async (req, res) => {

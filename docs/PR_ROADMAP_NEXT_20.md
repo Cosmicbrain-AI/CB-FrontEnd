@@ -75,7 +75,26 @@ Test plan:
 
 ---
 
-## PR 0003: CI + test harness skeleton
+## PR 0003: Docs-only clarification (staging-as-trunk; main release-only)
+
+Status: **DONE** (merged into `staging`).
+
+Goal: remove ambiguity about the branch discipline.
+
+Deliverables:
+- `docs/DEVELOPMENT_WORKFLOW.md` explicitly forbids direct commits to `main`
+- `.github/pull_request_template.md` explicitly targets `staging`
+- Roadmap numbering adjusted to match reality
+
+Acceptance criteria:
+- Any developer can follow the workflow without accidentally committing to `main`.
+
+Test plan:
+- `source ~/.nvm/nvm.sh && nvm use && npm ci && npm run check`
+
+---
+
+## PR 0004: CI + test harness skeleton
 
 Goal: enforce always-green staging via local tests and CI (even if not pushed).
 
@@ -94,7 +113,7 @@ Test plan:
 
 ---
 
-## PR 0004: Postgres + Drizzle DB wiring
+## PR 0005: Postgres + Drizzle DB wiring
 
 Goal: replace in-memory storage with real persistence.
 
@@ -115,7 +134,7 @@ Test plan:
 
 ---
 
-## PR 0005: SuperTokens (self-hosted) auth integration
+## PR 0006: SuperTokens (self-hosted) auth integration
 
 Goal: real, secure auth & sessions.
 
@@ -134,7 +153,7 @@ Test plan:
 
 ---
 
-## PR 0006: Seller application + waitlist gating (backend)
+## PR 0007: Seller application + waitlist gating (backend)
 
 Goal: seller onboarding policy.
 
@@ -153,7 +172,7 @@ Test plan:
 
 ---
 
-## PR 0007: Admin endpoints for seller verification (backend)
+## PR 0008: Admin endpoints for seller verification (backend)
 
 Goal: admin can approve/reject sellers.
 
@@ -172,7 +191,7 @@ Test plan:
 
 ---
 
-## PR 0008: Frontend auth pages + session-aware nav
+## PR 0009: Frontend auth pages + session-aware nav
 
 Goal: integrate auth UX without changing the design language.
 
@@ -190,7 +209,7 @@ Test plan:
 
 ---
 
-## PR 0009: Seller application UI
+## PR 0010: Seller application UI
 
 Goal: seller can apply and see waitlist status.
 
@@ -203,7 +222,7 @@ Acceptance criteria:
 
 ---
 
-## PR 0010: Admin portal UI (seller applications)
+## PR 0011: Admin portal UI (seller applications)
 
 Goal: admin can approve sellers through UI.
 
@@ -216,7 +235,7 @@ Acceptance criteria:
 
 ---
 
-## PR 0011: Owner-scoped uploads + runs + listing gating
+## PR 0012: Owner-scoped uploads + runs + listing gating
 
 Goal: tie uploaded videos and runs to a seller.
 
@@ -230,7 +249,7 @@ Acceptance criteria:
 
 ---
 
-## PR 0012: Artifact contract + bundle entity + bundle generation stub
+## PR 0013: Artifact contract + bundle entity + bundle generation stub
 
 Goal: pipeline outputs are standardized artifacts.
 
@@ -244,7 +263,7 @@ Acceptance criteria:
 
 ---
 
-## PR 0013: Listings model + seller listing CRUD
+## PR 0014: Listings model + seller listing CRUD
 
 Goal: make sellable products derived from bundles.
 
@@ -257,7 +276,7 @@ Acceptance criteria:
 
 ---
 
-## PR 0014: Seller portal UI (runs + listings)
+## PR 0015: Seller portal UI (runs + listings)
 
 Goal: sellers can publish without touching API tools.
 
@@ -271,7 +290,7 @@ Acceptance criteria:
 
 ---
 
-## PR 0015: Marketplace APIs
+## PR 0016: Marketplace APIs
 
 Goal: buyer can browse published listings.
 
@@ -282,7 +301,7 @@ Deliverables:
 
 ---
 
-## PR 0016: Marketplace UI + listing detail
+## PR 0017: Marketplace UI + listing detail
 
 Goal: buyer can browse and view listing page.
 
@@ -293,7 +312,7 @@ Deliverables:
 
 ---
 
-## PR 0017: Orders + payments provider (mock checkout)
+## PR 0018: Orders + payments provider (mock checkout)
 
 Goal: prove the purchase loop without Stripe keys.
 
@@ -309,7 +328,7 @@ Acceptance criteria:
 
 ---
 
-## PR 0018: Entitlements + buyer purchases page
+## PR 0019: Entitlements + buyer purchases page
 
 Goal: buyer can see entitlements.
 
@@ -320,7 +339,7 @@ Deliverables:
 
 ---
 
-## PR 0019: Download delivery (local + GCS-ready)
+## PR 0020: Download delivery (local + GCS-ready)
 
 Goal: entitlement-gated downloads with signed URL approach.
 
@@ -332,7 +351,7 @@ Deliverables:
 
 ---
 
-## PR 0020: GCS BlobStore implementation + resumable upload (hosted path)
+## PR 0021: GCS BlobStore implementation + resumable upload (hosted path)
 
 Goal: make large uploads production-grade.
 
@@ -343,7 +362,7 @@ Deliverables:
 
 ---
 
-## PR 0021: Investor demo harness + runbook automation
+## PR 0022: Investor demo harness + runbook automation
 
 Goal: reproducible investor demo.
 
