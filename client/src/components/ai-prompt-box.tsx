@@ -142,10 +142,10 @@ export default function AIPromptBox() {
                 {SAMPLE_PROMPTS.map((sample, index) => (
                   <button
                     key={index}
-                    onClick={() => setPrompt(sample)}
+                    onClick={() => setPrompt(sample.title)}
                     className="text-xs bg-white border border-gray-200 rounded-full px-3 py-1 hover:bg-primary/5 hover:border-primary/30 transition-colors"
                   >
-                    {sample}
+                    {sample.title}
                   </button>
                 ))}
               </div>

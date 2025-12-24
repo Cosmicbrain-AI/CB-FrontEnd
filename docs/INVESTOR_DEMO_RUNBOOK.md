@@ -1,0 +1,93 @@
+# Investor demo runbook (Phase I)
+
+This runbook is designed to be followed step-by-step to demonstrate:
+
+**seller → upload → run → listing → purchase → entitlement → download**
+
+Phase I uses **mock payments** (no Stripe keys required).
+
+---
+
+## 0) Preconditions
+
+- You have the app running locally:
+
+```bash
+npm ci
+npm run dev
+```
+
+- You have Postgres + SuperTokens running (will be fully scripted after PR0004).
+
+---
+
+## 1) Demo roles
+
+We will demonstrate with three accounts:
+
+- Admin (approves sellers)
+- Seller (uploads + publishes)
+- Buyer (purchases + downloads)
+
+---
+
+## 2) Demo script
+
+### Step A — Admin approves a seller
+
+1) Seller signs up.
+2) Seller submits “Apply to Sell”.
+3) Admin signs in.
+4) Admin opens Admin → Seller Applications.
+5) Admin approves the seller.
+
+Expected outcome:
+- Seller status is `approved`.
+- Seller can access Seller Portal.
+
+### Step B — Seller uploads and publishes a listing
+
+1) Seller uploads an `original.mp4`.
+2) Seller starts a processing run (Phase I can be simulated).
+3) Seller opens the run detail report.
+4) Seller clicks “Create Listing” → drafts a listing.
+5) Seller publishes listing.
+
+Expected outcome:
+- Listing is visible in Marketplace.
+
+### Step C — Buyer purchases and downloads
+
+1) Buyer signs up / signs in.
+2) Buyer opens Marketplace listing.
+3) Buyer clicks “Buy”.
+4) Buyer is routed to mock checkout.
+5) Buyer clicks “Pay”.
+6) Buyer visits Purchases page.
+7) Buyer downloads `bundle.zip`.
+
+Expected outcome:
+- Entitlement minted.
+- Download link works.
+
+---
+
+## 3) “Evidence artifacts” to point at
+
+For investors, explicitly show:
+
+- The run folder contract (files produced):
+  - `runs/<runId>/...`
+- The bundle:
+  - `bundle.zip`
+  - `manifest.json`
+  - `checksums.txt`
+- The order + entitlement records (UI or admin view)
+
+---
+
+## 4) After-demo cleanup
+
+- Unlist the listing (optional)
+- Revoke entitlements (optional)
+

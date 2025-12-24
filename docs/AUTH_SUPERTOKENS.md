@@ -1,0 +1,75 @@
+# Auth (SuperTokens, self-hosted)
+
+We use **SuperTokens** (self-hosted) for end-user authentication and sessions.
+
+Why:
+- secure, modern session management
+- self-hosted requirement
+- integrates cleanly with React + Express
+- allows us to keep marketplace policy (seller approval) in our DB
+
+---
+
+## 1) Auth responsibilities split
+
+### SuperTokens is responsible for
+- user authentication (email/password or passwordless)
+- session creation/refresh/rotation
+- logout/revocation
+
+### Our app is responsible for
+- marketplace authorization (role + sellerStatus)
+- seller applications and admin approvals
+- entitlements and downloads
+
+We store an internal `users` row keyed by the SuperTokens `userId`.
+
+---
+
+## 2) Recommended recipes for Phase I
+
+Phase I default:
+- SuperTokens EmailPassword recipe
+- Email verification required
+
+Future:
+- passkeys / WebAuthn (may be layered depending on SuperTokens capabilities and desired UX)
+- enterprise SSO if needed
+- SSI/Web3 as additional identity linking
+
+---
+
+## 3) Local dev strategy
+
+We run SuperTokens locally via Docker.
+
+Planned (PR0004):
+- `docker-compose.yml` with:
+  - SuperTokens Core
+  - Postgres (shared or separate)
+
+---
+
+## 4) Session verification in Express
+
+We will add middleware:
+- `requireSession` (valid SuperTokens session)
+- `requireRole('admin' | 'seller' | 'buyer')`
+- `requireApprovedSeller` (sellerStatus=approved)
+
+All protected endpoints must use these.
+
+---
+
+## 5) Agentic access
+
+SuperTokens sessions are great for browsers.
+
+For agents/automation, we will add Personal Access Tokens (PATs):
+- hashed in DB
+- scoped
+- expiring
+- revocable
+
+This is orthogonal to SuperTokens and avoids forcing agents into browser-style flows.
+
