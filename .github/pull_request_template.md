@@ -26,7 +26,12 @@ npm run test
 npm run smoke
 ```
 
+## Merge target
+
+By default, merge into `staging`.
+
+`main` is updated only via **fast-forward** from `staging` when explicitly instructed.
+
 ## Follow-ups
 
 - Any known follow-ups should be listed here as explicit items.
-
