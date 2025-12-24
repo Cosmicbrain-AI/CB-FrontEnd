@@ -24,8 +24,15 @@ This repo uses a two-branch trunk model:
 Rules:
 - `staging` must be **always green**.
 - `main` must be **always green**.
+- **Never commit directly to `main`.** All work lands in `staging` first.
 - No long-lived divergence: `main` advances by fast-forward from `staging`.
 - Local-only: we can keep this workflow entirely local until we decide to push.
+
+### Practical rule of thumb
+
+Treat `staging` as “the thing we build on every day”.
+
+`main` is only advanced when we want a clean, milestone-quality line of history.
 
 ---
 
@@ -134,6 +141,7 @@ PR description should include:
 Rules:
 - `staging` must be green.
 - `main` must be green.
+- Merge target for PRs is `staging`.
 - Prefer squash merge unless commit history is meaningful.
 - Delete the branch after merge.
 
@@ -171,5 +179,12 @@ Only when explicitly instructed:
 git checkout main
 git merge --ff-only staging
 ```
+
+### Why fast-forward only?
+
+This ensures `main` is a clean sequence of milestone cut-overs:
+- easy to bisect
+- easy to demo
+- minimal noise
 
 This preserves a clean history where `main` is a series of milestone fast-forwards.
