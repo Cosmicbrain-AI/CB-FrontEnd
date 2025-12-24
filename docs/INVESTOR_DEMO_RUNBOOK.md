@@ -19,6 +19,24 @@ npm run dev
 
 - You have Postgres + SuperTokens running (will be fully scripted after PR0004).
 
+### Postgres (optional but recommended)
+
+If you want persistence across restarts:
+
+```bash
+docker compose up -d postgres
+cp .env.example .env
+
+# edit .env:
+# STORAGE_BACKEND=db
+```
+
+Then apply schema:
+
+```bash
+npm run db:push
+```
+
 ---
 
 ## 1) Demo roles
@@ -90,4 +108,3 @@ For investors, explicitly show:
 
 - Unlist the listing (optional)
 - Revoke entitlements (optional)
-

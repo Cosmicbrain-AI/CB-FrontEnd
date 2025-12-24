@@ -96,6 +96,8 @@ Test plan:
 
 ## PR 0004: CI + test harness skeleton
 
+Status: **DONE** (merged into `staging`).
+
 Goal: enforce always-green staging via local tests and CI (even if not pushed).
 
 Deliverables:
@@ -115,7 +117,13 @@ Test plan:
 
 ## PR 0005: Postgres + Drizzle DB wiring
 
+Status: **DONE** (merged into `staging`).
+
 Goal: replace in-memory storage with real persistence.
+
+Notes:
+- Current implementation supports `STORAGE_BACKEND=memory|db`.
+- Local Postgres is available via `docker-compose.yml`.
 
 Deliverables:
 - `server/db.ts` Drizzle connection
