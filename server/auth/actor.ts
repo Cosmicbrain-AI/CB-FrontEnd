@@ -16,6 +16,16 @@ export async function requireActorUserId(req: Request, res: Response): Promise<s
     return session.getUserId();
   }
 
+  // Dev-only escape hatch for UI development BEFORE SuperTokens web auth is wired.
+  // This must be explicitly enabled.
+  if (process.env.DEV_AUTH_BYPASS === "true") {
+    const testUserId = req.header("x-test-user-id");
+    if (!testUserId) {
+      throw Object.assign(new Error("Unauthorized"), { status: 401 });
+    }
+    return testUserId;
+  }
+
   if (process.env.NODE_ENV === "test") {
     const testUserId = req.header("x-test-user-id");
     if (!testUserId) {
@@ -29,4 +39,3 @@ export async function requireActorUserId(req: Request, res: Response): Promise<s
     { status: 501 },
   );
 }
-
