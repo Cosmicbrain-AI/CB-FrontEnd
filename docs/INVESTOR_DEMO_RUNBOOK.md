@@ -119,6 +119,26 @@ These pages are fully clickable (mock data):
 - Seller dashboard: `/seller/dashboard`
   - Marketplace tab: seller-wide funnel, top listings, payouts (stub)
 
+### Seller portal (new)
+
+These pages exist now to make the seller experience feel “real” while we iterate:
+
+- `/seller/dashboard`
+- `/seller/listings`
+- `/seller/listings/new`
+- `/seller/orders`
+- `/seller/bundles`
+- `/seller/analytics`
+- `/seller/payouts`
+
+### Dev auth (for quick demos)
+
+`npm run dev` now defaults to:
+- `DEV_AUTH_BYPASS=true` (server)
+- `VITE_DEV_AUTH=true` (client)
+
+So Seller/Admin pages should work out-of-the-box in local dev.
+
 ---
 
 ## 3) “Evidence artifacts” to point at

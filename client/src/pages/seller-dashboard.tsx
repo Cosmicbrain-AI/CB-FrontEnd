@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 
-import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
+import { SellerPortalLayout } from "@/components/seller-portal-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
@@ -59,16 +59,8 @@ export default function SellerDashboardPage() {
   }, [marketplaceOverview]);
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <DevAuthSwitcher />
-
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold">Seller Dashboard</h1>
-            <p className="text-sm text-muted-foreground">Phase I: pipeline + marketplace visibility</p>
-          </div>
-        </div>
+    <SellerPortalLayout title="Dashboard">
+      <div className="space-y-6">
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <MetricCard title="Uploads" value={data?.uploadsCompleted ?? 0} loading={isLoading} />
@@ -216,7 +208,7 @@ export default function SellerDashboardPage() {
         </Tabs>
 
       </div>
-    </div>
+    </SellerPortalLayout>
   );
 }
 
