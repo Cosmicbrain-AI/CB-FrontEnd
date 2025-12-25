@@ -40,6 +40,25 @@ npm ci
 
 Create `.env` (do not commit) based on `.env.example`.
 
+### Dev UI auth bypass (temporary)
+
+Until SuperTokens web auth is wired in the frontend, you can enable a development-only
+UI flow using explicit env flags.
+
+Server (.env):
+
+```bash
+DEV_AUTH_BYPASS=true
+```
+
+Client (export before `npm run dev`):
+
+```bash
+export VITE_DEV_AUTH=true
+export VITE_DEV_AUTH_USER_ID=seller-user-1
+export VITE_DEV_AUTH_ROLE=seller   # or admin
+```
+
 ### Observability / analytics
 
 Optional (recommended) to avoid reversible IP hashes:

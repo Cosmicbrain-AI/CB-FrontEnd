@@ -5,11 +5,16 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Home from "@/pages/home";
 import NotFound from "@/pages/not-found";
+import SellerApplyPage from "@/pages/seller-apply";
+import AdminSellerApplicationsPage from "@/pages/admin-seller-applications";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
+      <Route path="/seller/apply" component={SellerApplyPage} />
+      <Route path="/seller/status" component={SellerApplyPage} />
+      <Route path="/admin/seller-applications" component={AdminSellerApplicationsPage} />
       <Route component={NotFound} />
     </Switch>
   );

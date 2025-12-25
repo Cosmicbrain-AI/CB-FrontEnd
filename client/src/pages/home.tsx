@@ -7,6 +7,7 @@ import WorkflowProgress from "@/components/workflow-progress";
 import ProcessingQueue from "@/components/processing-queue";
 import AIPromptBox from "@/components/ai-prompt-box";
 import SkillsetMarketplace from "@/components/skillset-marketplace";
+import { Link } from "wouter";
 // Use inline SVG logo matching the uploaded design
 
 export default function Home() {
@@ -62,7 +63,8 @@ export default function Home() {
                 Marketplace
               </button>
               <a href="#enterprise" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Enterprise VLA</a>
-              <a href="#signin" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Sign In</a>
+              <Link href="/seller/apply" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Sell</Link>
+              <Link href="/admin/seller-applications" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Admin</Link>
             </nav>
           </div>
         </div>
