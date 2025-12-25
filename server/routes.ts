@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import express from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { getErrorMessage } from "./errors";
@@ -61,6 +62,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Health (used by smoke tests and hosting readiness checks)
   app.get("/api/healthz", (_req, res) => {
     res.json({ status: "ok" });
+  });
+
+  // Client-side error reporting (helps debug "blank screen" issues)
+  // This is intentionally best-effort: it must never block or crash the API.
+  app.post("/api/observability/client-error", express.json(), async (req, res) => {
+    try {
+      const payload = req.body as {
+        message?: string;
+        stack?: string;
+        href?: string;
+        userAgent?: string;
+        ts?: string;
+      };
+
+      const safe = {
+        message: String(payload?.message ?? ""),
+        href: String(payload?.href ?? ""),
+        userAgent: String(payload?.userAgent ?? ""),
+        ts: String(payload?.ts ?? new Date().toISOString()),
+      };
+
+      console.error("[client-error]", safe.message, safe.href);
+      if (payload?.stack) {
+        console.error(payload.stack);
+      }
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "client_error",
+        subjectType: "client",
+        subjectId: safe.href,
+        properties: safe,
+      });
+
+      return res.json({ ok: true });
+    } catch {
+      return res.status(200).json({ ok: false });
+    }
   });
 
   // Auth identity endpoint (works with SuperTokens sessions)
