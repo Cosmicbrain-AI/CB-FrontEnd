@@ -71,13 +71,13 @@ export default function ProcessingQueue() {
   if (jobs.length === 0) {
     return (
       <div className="mt-8">
-        <Card className="shadow-sm border border-gray-200">
-          <CardHeader className="flex flex-col space-y-1.5 p-6 border-b border-gray-200 ml-[11px] mr-[11px] mt-[3px] mb-[3px] bg-[#220552]" style={{ backgroundColor: '#220552' }}>
-            <CardTitle className="flex items-center text-white">
-              <List className="text-gray-200 mr-2" size={20} />
+        <Card className="card-enhanced glass border-purple-500/20">
+          <CardHeader className="border-b border-purple-500/20">
+            <CardTitle className="flex items-center">
+              <List className="text-purple-300 mr-2" size={20} />
               Processing Queue
             </CardTitle>
-            <p className="text-sm text-gray-200">Monitor your video processing jobs</p>
+            <p className="text-sm text-muted-foreground">Monitor your video processing jobs</p>
           </CardHeader>
           <CardContent className="p-6">
             <div className="text-center text-gray-500">
@@ -92,13 +92,13 @@ export default function ProcessingQueue() {
 
   return (
     <div className="mt-8">
-      <Card className="shadow-sm border border-gray-200">
-        <CardHeader className="flex flex-col space-y-1.5 p-6 border-b border-gray-200 ml-[11px] mr-[11px] mt-[3px] mb-[3px] bg-[#220552]" style={{ backgroundColor: '#220552' }}>
-          <CardTitle className="flex items-center text-white">
-            <List className="text-gray-200 mr-2" size={20} />
+      <Card className="card-enhanced glass border-purple-500/20">
+        <CardHeader className="border-b border-purple-500/20">
+          <CardTitle className="flex items-center">
+            <List className="text-purple-300 mr-2" size={20} />
             Processing Queue
           </CardTitle>
-          <p className="text-sm text-gray-200">Monitor your video processing jobs</p>
+          <p className="text-sm text-muted-foreground">Monitor your video processing jobs</p>
         </CardHeader>
         
         <CardContent className="p-6">
@@ -106,12 +106,12 @@ export default function ProcessingQueue() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-200">
-                  <th className="text-left py-2 font-medium text-gray-900">File</th>
-                  <th className="text-left py-2 font-medium text-gray-900">Type</th>
-                  <th className="text-left py-2 font-medium text-gray-900">Status</th>
-                  <th className="text-left py-2 font-medium text-gray-900">Progress</th>
-                  <th className="text-left py-2 font-medium text-gray-900">ETA</th>
-                  <th className="text-left py-2 font-medium text-gray-900">Actions</th>
+                  <th className="text-left py-2 font-medium">File</th>
+                  <th className="text-left py-2 font-medium">Type</th>
+                  <th className="text-left py-2 font-medium">Status</th>
+                  <th className="text-left py-2 font-medium">Progress</th>
+                  <th className="text-left py-2 font-medium">ETA</th>
+                  <th className="text-left py-2 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">

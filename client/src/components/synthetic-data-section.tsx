@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Wand2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Video, ProcessingJob, SyntheticVariation } from "@shared/schema";
+import { AuthRequiredDialog } from "@/components/auth-required-dialog";
+import { isDevAuthEnabled } from "@/lib/devAuth";
 
 export default function SyntheticDataSection() {
   const [prompt, setPrompt] = useState("");
@@ -23,6 +25,9 @@ export default function SyntheticDataSection() {
     objects: false,
   });
   const { toast } = useToast();
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+
+  const authEnabled = useMemo(() => !isDevAuthEnabled(), []);
 
   const { data: videos = [] } = useQuery<Video[]>({
     queryKey: ["/api/videos"],
@@ -50,6 +55,10 @@ export default function SyntheticDataSection() {
 
   const generateMutation = useMutation({
     mutationFn: async () => {
+      if (authEnabled) {
+        setAuthDialogOpen(true);
+        throw new Error("Sign in required");
+      }
       if (videos.length === 0) {
         throw new Error("No videos available for processing");
       }
@@ -75,6 +84,7 @@ export default function SyntheticDataSection() {
       });
     },
     onError: (error: Error) => {
+      if (error.message === "Sign in required") return;
       toast({
         title: "Generation failed",
         description: error.message,
@@ -197,6 +207,12 @@ export default function SyntheticDataSection() {
           )}
           Generate Synthetic Data
         </Button>
+
+        <AuthRequiredDialog
+          open={authDialogOpen}
+          onOpenChange={setAuthDialogOpen}
+          intent="synthetic"
+        />
 
         {/* Processing Status */}
         {currentSyntheticJob && (

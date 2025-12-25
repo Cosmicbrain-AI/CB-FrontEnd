@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useMemo, useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { CloudUpload, FileVideo, Trash2, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,13 +8,21 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Video } from "@shared/schema";
+import { AuthRequiredDialog } from "@/components/auth-required-dialog";
+import { isDevAuthEnabled } from "@/lib/devAuth";
 
 export default function VideoUploadSection() {
   const [dragActive, setDragActive] = useState(false);
   const [quality, setQuality] = useState("original");
   const [autoProcess, setAutoProcess] = useState(false);
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
+
+  const authEnabled = useMemo(() => {
+    // If dev auth is enabled we allow the demo flow without real sessions.
+    return !isDevAuthEnabled();
+  }, []);
 
   const { data: videos = [], isLoading } = useQuery<Video[]>({
     queryKey: ["/api/videos"],
@@ -89,6 +97,10 @@ export default function VideoUploadSection() {
   };
 
   const handleFiles = (files: File[]) => {
+    if (authEnabled) {
+      setAuthDialogOpen(true);
+      return;
+    }
     files.forEach(file => {
       if (file.type.startsWith("video/")) {
         if (file.size <= 500 * 1024 * 1024) { // 500MB limit
@@ -140,7 +152,13 @@ export default function VideoUploadSection() {
           onDragLeave={handleDrag}
           onDragOver={handleDrag}
           onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => {
+            if (authEnabled) {
+              setAuthDialogOpen(true);
+              return;
+            }
+            fileInputRef.current?.click();
+          }}
         >
           <FileVideo className="text-purple-400 mb-4 mx-auto" size={64} />
           <p className="text-lg font-medium text-white mb-2">Drop video files here</p>
@@ -148,6 +166,12 @@ export default function VideoUploadSection() {
           <Button className="neon-button bg-gradient-to-r from-purple-500 to-violet-600 hover:from-purple-600 hover:to-violet-700">Select Files</Button>
           <p className="text-xs text-white/60 mt-3">Supports MP4, AVI, MOV up to 500MB</p>
         </div>
+
+        <AuthRequiredDialog
+          open={authDialogOpen}
+          onOpenChange={setAuthDialogOpen}
+          intent="upload"
+        />
 
         <input
           ref={fileInputRef}
