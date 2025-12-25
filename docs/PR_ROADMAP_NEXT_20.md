@@ -193,6 +193,9 @@ Deliverables:
   - list applications
   - approve/reject
   - suspend seller
+- Emit analytics events:
+  - `seller_approved`
+  - `seller_rejected`
 - Admin bootstrap strategy documented.
 
 Acceptance criteria:

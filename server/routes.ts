@@ -14,6 +14,7 @@ import Session from "supertokens-node/recipe/session";
 import { isSuperTokensEnabled } from "./auth/supertokens";
 import { trackEvent } from "./observability/analytics";
 import { requireActorUserId } from "./auth/actor";
+import { requireAdminActor } from "./auth/admin";
 
 // Configure multer for file uploads
 const uploadDir = path.join(process.cwd(), "uploads");
@@ -124,6 +125,97 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Not found" });
       }
       return res.json(application);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Admin: list seller applications
+  app.get("/api/admin/seller-applications", async (req, res) => {
+    try {
+      await requireAdminActor(req, res);
+      const applications = await storage.listSellerApplications();
+      return res.json(applications);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Admin: approve seller application
+  app.post("/api/admin/seller-applications/:id/approve", async (req, res) => {
+    try {
+      await requireAdminActor(req, res);
+      const applicationId = parseInt(req.params.id, 10);
+      if (Number.isNaN(applicationId)) {
+        return res.status(400).json({ message: "Invalid id" });
+      }
+
+      const application = await storage.updateSellerApplicationStatusById({
+        id: applicationId,
+        status: "approved",
+      });
+
+      if (!application) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const updatedUser = await storage.updateUserAuthorizationBySuperTokensId({
+        supertokensUserId: application.userId,
+        role: "seller",
+        sellerStatus: "approved",
+      });
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "seller_approved",
+        subjectType: "seller_application",
+        subjectId: String(application.id),
+        properties: { userId: application.userId },
+      });
+
+      return res.json({ application, user: updatedUser });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Admin: reject seller application
+  app.post("/api/admin/seller-applications/:id/reject", async (req, res) => {
+    try {
+      await requireAdminActor(req, res);
+      const applicationId = parseInt(req.params.id, 10);
+      if (Number.isNaN(applicationId)) {
+        return res.status(400).json({ message: "Invalid id" });
+      }
+
+      const application = await storage.updateSellerApplicationStatusById({
+        id: applicationId,
+        status: "rejected",
+      });
+
+      if (!application) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const updatedUser = await storage.updateUserAuthorizationBySuperTokensId({
+        supertokensUserId: application.userId,
+        sellerStatus: "unapproved",
+      });
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "seller_rejected",
+        subjectType: "seller_application",
+        subjectId: String(application.id),
+        properties: { userId: application.userId },
+      });
+
+      return res.json({ application, user: updatedUser });
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });

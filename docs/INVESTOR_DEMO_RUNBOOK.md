@@ -71,6 +71,9 @@ We will demonstrate with three accounts:
 4) Admin opens Admin → Seller Applications.
 5) Admin approves the seller.
 
+Dev/testing note: until the Admin UI exists, you can hit the admin API endpoints.
+In test-mode we use headers; in real runtime it will be session + role.
+
 Expected outcome:
 - Seller status is `approved`.
 - Seller can access Seller Portal.
