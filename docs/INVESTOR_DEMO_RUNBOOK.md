@@ -86,6 +86,8 @@ Expected outcome:
 4) Seller clicks “Create Listing” → drafts a listing.
 5) Seller publishes listing.
 
+Optional (nice for investor demo): open `/seller/dashboard` to show the seller analytics UI.
+
 Expected outcome:
 - Listing is visible in Marketplace.
 
