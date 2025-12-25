@@ -31,10 +31,21 @@ export interface IStorage {
   // User operations
   upsertUserBySuperTokensId(user: InsertUser): Promise<User>;
   getUserBySuperTokensId(supertokensUserId: string): Promise<User | undefined>;
+  updateUserAuthorizationBySuperTokensId(input: {
+    supertokensUserId: string;
+    role?: "buyer" | "seller" | "admin";
+    sellerStatus?: "unapproved" | "approved" | "suspended";
+  }): Promise<User>;
 
   // Seller application operations
   createSellerApplication(application: InsertSellerApplication): Promise<SellerApplication>;
   getSellerApplicationByUserId(userId: string): Promise<SellerApplication | undefined>;
+  getSellerApplicationById(id: number): Promise<SellerApplication | undefined>;
+  listSellerApplications(): Promise<SellerApplication[]>;
+  updateSellerApplicationStatusById(input: {
+    id: number;
+    status: "pending" | "approved" | "rejected";
+  }): Promise<SellerApplication | undefined>;
 
   // Video operations
   createVideo(video: InsertVideo): Promise<Video>;
@@ -118,6 +129,35 @@ export class MemStorage implements IStorage {
     return this.sellerApplications.get(userId);
   }
 
+  async getSellerApplicationById(id: number): Promise<SellerApplication | undefined> {
+    for (const application of Array.from(this.sellerApplications.values())) {
+      if (application.id === id) return application;
+    }
+    return undefined;
+  }
+
+  async listSellerApplications(): Promise<SellerApplication[]> {
+    return Array.from(this.sellerApplications.values()).sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+    );
+  }
+
+  async updateSellerApplicationStatusById(input: {
+    id: number;
+    status: "pending" | "approved" | "rejected";
+  }): Promise<SellerApplication | undefined> {
+    const existing = await this.getSellerApplicationById(input.id);
+    if (!existing) return undefined;
+
+    const updated: SellerApplication = {
+      ...existing,
+      status: input.status,
+      updatedAt: new Date(),
+    };
+    this.sellerApplications.set(existing.userId, updated);
+    return updated;
+  }
+
   async upsertUserBySuperTokensId(insertUser: InsertUser): Promise<User> {
     const now = new Date();
     const existing = this.users.get(insertUser.supertokensUserId);
@@ -148,6 +188,36 @@ export class MemStorage implements IStorage {
 
   async getUserBySuperTokensId(supertokensUserId: string): Promise<User | undefined> {
     return this.users.get(supertokensUserId);
+  }
+
+  async updateUserAuthorizationBySuperTokensId(input: {
+    supertokensUserId: string;
+    role?: "buyer" | "seller" | "admin";
+    sellerStatus?: "unapproved" | "approved" | "suspended";
+  }): Promise<User> {
+    const now = new Date();
+    const existing = this.users.get(input.supertokensUserId);
+    const base: User =
+      existing ??
+      ({
+        id: this.users.size + 1,
+        supertokensUserId: input.supertokensUserId,
+        email: null,
+        role: "buyer",
+        sellerStatus: "unapproved",
+        createdAt: now,
+        updatedAt: now,
+      } satisfies User);
+
+    const updated: User = {
+      ...base,
+      role: input.role ?? base.role,
+      sellerStatus: input.sellerStatus ?? base.sellerStatus,
+      updatedAt: now,
+    };
+
+    this.users.set(input.supertokensUserId, updated);
+    return updated;
   }
 
   async createVideo(insertVideo: InsertVideo): Promise<Video> {
@@ -265,8 +335,6 @@ export class DbStorage implements IStorage {
   async upsertUserBySuperTokensId(insertUser: InsertUser): Promise<User> {
     const db = getDb();
 
-    // Drizzle doesn't have a single universal upsert API across all dialects.
-    // For Postgres, we can use onConflictDoUpdate.
     const [user] = await db
       .insert(users)
       .values({
@@ -298,9 +366,36 @@ export class DbStorage implements IStorage {
     return user;
   }
 
-  async createSellerApplication(
-    application: InsertSellerApplication,
-  ): Promise<SellerApplication> {
+  async updateUserAuthorizationBySuperTokensId(input: {
+    supertokensUserId: string;
+    role?: "buyer" | "seller" | "admin";
+    sellerStatus?: "unapproved" | "approved" | "suspended";
+  }): Promise<User> {
+    const db = getDb();
+    const now = new Date();
+
+    const [user] = await db
+      .update(users)
+      .set({
+        ...(input.role === undefined ? {} : { role: input.role }),
+        ...(input.sellerStatus === undefined ? {} : { sellerStatus: input.sellerStatus }),
+        updatedAt: now,
+      })
+      .where(eq(users.supertokensUserId, input.supertokensUserId))
+      .returning();
+
+    if (!user) {
+      return this.upsertUserBySuperTokensId({
+        supertokensUserId: input.supertokensUserId,
+        role: input.role ?? "buyer",
+        sellerStatus: input.sellerStatus ?? "unapproved",
+      });
+    }
+
+    return user;
+  }
+
+  async createSellerApplication(application: InsertSellerApplication): Promise<SellerApplication> {
     const db = getDb();
     const now = new Date();
     const [created] = await db
@@ -334,6 +429,35 @@ export class DbStorage implements IStorage {
       .limit(1);
     return application;
   }
+
+  async getSellerApplicationById(id: number): Promise<SellerApplication | undefined> {
+    const db = getDb();
+    const [application] = await db
+      .select()
+      .from(sellerApplications)
+      .where(eq(sellerApplications.id, id))
+      .limit(1);
+    return application;
+  }
+
+  async listSellerApplications(): Promise<SellerApplication[]> {
+    const db = getDb();
+    return db.select().from(sellerApplications).orderBy(desc(sellerApplications.createdAt));
+  }
+
+  async updateSellerApplicationStatusById(input: {
+    id: number;
+    status: "pending" | "approved" | "rejected";
+  }): Promise<SellerApplication | undefined> {
+    const db = getDb();
+    const [application] = await db
+      .update(sellerApplications)
+      .set({ status: input.status, updatedAt: new Date() })
+      .where(eq(sellerApplications.id, input.id))
+      .returning();
+    return application;
+  }
+
   async createVideo(insertVideo: InsertVideo): Promise<Video> {
     const db = getDb();
     const [video] = await db.insert(videos).values(insertVideo).returning();
@@ -392,13 +516,9 @@ export class DbStorage implements IStorage {
   ): Promise<ProcessingJob | undefined> {
     const db = getDb();
 
-    // Normalize undefined → null for nullable cols.
     const normalizedUpdates: Partial<ProcessingJob> = {
       ...updates,
-      // `progress` is nullable in DB; if caller omits it, keep it undefined so we don't overwrite.
-      // If caller provides a number (including 0), persist it.
       ...(updates.progress === undefined ? {} : { progress: updates.progress }),
-      // Nullable JSON columns: normalize undefined to null only when explicitly provided.
       ...(updates.parameters === undefined ? {} : { parameters: updates.parameters ?? null }),
       ...(updates.result === undefined ? {} : { result: updates.result ?? null }),
       updatedAt: new Date(),

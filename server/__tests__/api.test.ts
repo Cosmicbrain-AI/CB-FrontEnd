@@ -59,4 +59,37 @@ describe("API smoke", () => {
 
     expect(res.status).toBe(404);
   });
+
+  it("admin can list and approve seller applications in test mode", async () => {
+    const app = createExpressApp();
+    await registerRoutes(app);
+
+    // seller applies
+    const applyRes = await request(app)
+      .post("/api/seller/apply")
+      .set("X-Test-User-Id", "seller-user-1")
+      .send({ companyName: "SellerCo" });
+    expect(applyRes.status).toBe(200);
+
+    // admin lists
+    const listRes = await request(app)
+      .get("/api/admin/seller-applications")
+      .set("X-Test-User-Id", "admin-user-1")
+      .set("X-Test-User-Role", "admin");
+    expect(listRes.status).toBe(200);
+    expect(Array.isArray(listRes.body)).toBe(true);
+    expect(listRes.body.length).toBeGreaterThan(0);
+
+    const applicationId = listRes.body[0].id;
+
+    // approve
+    const approveRes = await request(app)
+      .post(`/api/admin/seller-applications/${applicationId}/approve`)
+      .set("X-Test-User-Id", "admin-user-1")
+      .set("X-Test-User-Role", "admin");
+    expect(approveRes.status).toBe(200);
+    expect(approveRes.body.application.status).toBe("approved");
+    expect(approveRes.body.user.role).toBe("seller");
+    expect(approveRes.body.user.sellerStatus).toBe("approved");
+  });
 });
