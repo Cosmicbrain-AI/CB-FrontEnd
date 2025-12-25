@@ -1,12 +1,15 @@
 import { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
-import { createExpressApp } from "./app";
+import { attachSuperTokensErrorHandler, createExpressApp } from "./app";
 import { setupVite, serveStatic, log } from "./vite";
 
 const app = createExpressApp();
 
 (async () => {
   const server = await registerRoutes(app);
+
+  // Must come before any other error middleware.
+  attachSuperTokensErrorHandler(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

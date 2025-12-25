@@ -1,4 +1,5 @@
 import { 
+  users,
   videos, 
   processingJobs, 
   syntheticVariations, 
@@ -12,8 +13,9 @@ import {
   type VlaOutput,
   type InsertVlaOutput
 } from "@shared/schema";
+import type { InsertUser, User } from "@shared/schema";
 import { getDb } from "./db";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 
 type StorageBackend = "memory" | "db";
 
@@ -25,6 +27,10 @@ function getStorageBackend(): StorageBackend {
 }
 
 export interface IStorage {
+  // User operations
+  upsertUserBySuperTokensId(user: InsertUser): Promise<User>;
+  getUserBySuperTokensId(supertokensUserId: string): Promise<User | undefined>;
+
   // Video operations
   createVideo(video: InsertVideo): Promise<Video>;
   getVideo(id: number): Promise<Video | undefined>;
@@ -48,6 +54,7 @@ export interface IStorage {
 }
 
 export class MemStorage implements IStorage {
+  private users: Map<string, User>;
   private videos: Map<number, Video>;
   private processingJobs: Map<number, ProcessingJob>;
   private syntheticVariations: Map<number, SyntheticVariation>;
@@ -58,6 +65,7 @@ export class MemStorage implements IStorage {
   private currentVlaOutputId: number;
 
   constructor() {
+    this.users = new Map();
     this.videos = new Map();
     this.processingJobs = new Map();
     this.syntheticVariations = new Map();
@@ -66,6 +74,38 @@ export class MemStorage implements IStorage {
     this.currentJobId = 1;
     this.currentVariationId = 1;
     this.currentVlaOutputId = 1;
+  }
+
+  async upsertUserBySuperTokensId(insertUser: InsertUser): Promise<User> {
+    const now = new Date();
+    const existing = this.users.get(insertUser.supertokensUserId);
+    if (existing) {
+      const updated: User = {
+        ...existing,
+        email: insertUser.email ?? existing.email,
+        updatedAt: now,
+      };
+      this.users.set(insertUser.supertokensUserId, updated);
+      return updated;
+    }
+
+    // For MemStorage, we fabricate a numeric id.
+    const id = this.users.size + 1;
+    const created: User = {
+      id,
+      supertokensUserId: insertUser.supertokensUserId,
+      email: insertUser.email ?? null,
+      role: insertUser.role ?? "buyer",
+      sellerStatus: insertUser.sellerStatus ?? "unapproved",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.users.set(insertUser.supertokensUserId, created);
+    return created;
+  }
+
+  async getUserBySuperTokensId(supertokensUserId: string): Promise<User | undefined> {
+    return this.users.get(supertokensUserId);
   }
 
   async createVideo(insertVideo: InsertVideo): Promise<Video> {
@@ -180,6 +220,41 @@ export class MemStorage implements IStorage {
 }
 
 export class DbStorage implements IStorage {
+  async upsertUserBySuperTokensId(insertUser: InsertUser): Promise<User> {
+    const db = getDb();
+
+    // Drizzle doesn't have a single universal upsert API across all dialects.
+    // For Postgres, we can use onConflictDoUpdate.
+    const [user] = await db
+      .insert(users)
+      .values({
+        ...insertUser,
+        email: insertUser.email ?? null,
+        role: insertUser.role ?? "buyer",
+        sellerStatus: insertUser.sellerStatus ?? "unapproved",
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: users.supertokensUserId,
+        set: {
+          email: insertUser.email ?? null,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+
+    return user;
+  }
+
+  async getUserBySuperTokensId(supertokensUserId: string): Promise<User | undefined> {
+    const db = getDb();
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.supertokensUserId, supertokensUserId))
+      .limit(1);
+    return user;
+  }
   async createVideo(insertVideo: InsertVideo): Promise<Video> {
     const db = getDb();
     const [video] = await db.insert(videos).values(insertVideo).returning();

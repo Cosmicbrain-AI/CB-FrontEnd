@@ -43,10 +43,18 @@ Future:
 
 We run SuperTokens locally via Docker.
 
-Planned (PR0004):
-- `docker-compose.yml` with:
-  - SuperTokens Core
-  - Postgres (shared or separate)
+Current:
+- `docker-compose.yml` contains:
+  - `postgres` (dev DB)
+  - `supertokens` (SuperTokens Core using Postgres)
+
+Start services:
+
+```bash
+docker compose up -d postgres supertokens
+```
+
+Then configure `.env` from `.env.example`.
 
 ---
 
@@ -72,4 +80,3 @@ For agents/automation, we will add Personal Access Tokens (PATs):
 - revocable
 
 This is orthogonal to SuperTokens and avoids forcing agents into browser-style flows.
-

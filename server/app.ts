@@ -1,5 +1,7 @@
 import express from "express";
 import { log } from "./vite";
+import { ensureSuperTokensInit, isSuperTokensEnabled } from "./auth/supertokens";
+import { middleware as superTokensMiddleware, errorHandler as superTokensErrorHandler } from "supertokens-node/framework/express";
 
 /**
  * Create an Express app instance without binding a port.
@@ -9,9 +11,19 @@ import { log } from "./vite";
  * - keep server startup concerns isolated to `server/index.ts`
  */
 export function createExpressApp() {
+  // Ensure SuperTokens is ready before we build the app.
+  // In tests/dev without SuperTokens configured, we still want the server to boot,
+  // so we only init when env vars exist.
+  ensureSuperTokensInit();
+
   const app = express();
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
+
+  // SuperTokens core middleware must come before routes.
+  if (isSuperTokensEnabled()) {
+    app.use(superTokensMiddleware());
+  }
 
   // Request logging (API only)
   app.use((req, res, next) => {
@@ -43,4 +55,10 @@ export function createExpressApp() {
   });
 
   return app;
+}
+
+export function attachSuperTokensErrorHandler(app: ReturnType<typeof createExpressApp>) {
+  if (isSuperTokensEnabled()) {
+    app.use(superTokensErrorHandler());
+  }
 }
