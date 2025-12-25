@@ -161,11 +161,15 @@ Test plan:
 
 ---
 
-## PR 0007: Seller application + waitlist gating (backend)
+## PR 0007: Observability foundation + seller application (backend)
 
 Goal: seller onboarding policy.
 
 Deliverables:
+- Observability foundation:
+  - requestId propagation (`X-Request-Id`)
+  - `analytics_events` table + `trackEvent()` helper
+- Emit events at key points (at minimum: upload/job creation and seller apply)
 - DB: `seller_applications` table
 - API:
   - `POST /api/seller/apply`

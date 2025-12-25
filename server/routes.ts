@@ -5,9 +5,15 @@ import { getErrorMessage } from "./errors";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
-import { insertVideoSchema, insertProcessingJobSchema } from "@shared/schema";
+import {
+  insertProcessingJobSchema,
+  insertSellerApplicationSchema,
+  insertVideoSchema,
+} from "@shared/schema";
 import Session from "supertokens-node/recipe/session";
 import { isSuperTokensEnabled } from "./auth/supertokens";
+import { trackEvent } from "./observability/analytics";
+import { requireActorUserId } from "./auth/actor";
 
 // Configure multer for file uploads
 const uploadDir = path.join(process.cwd(), "uploads");
@@ -73,6 +79,56 @@ export async function registerRoutes(app: Express): Promise<Server> {
       email: user.email,
     });
   });
+
+  // Seller application (Phase I)
+  app.post("/api/seller/apply", async (req, res) => {
+    try {
+      const actorUserId = await requireActorUserId(req, res);
+
+      const parsed = insertSellerApplicationSchema.safeParse({
+        userId: actorUserId,
+        companyName: req.body.companyName,
+        website: req.body.website,
+        notes: req.body.notes,
+      });
+
+      if (!parsed.success) {
+        return res.status(400).json({ message: "Invalid application", errors: parsed.error.issues });
+      }
+
+      const application = await storage.createSellerApplication(parsed.data);
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "seller_applied",
+        subjectType: "seller_application",
+        subjectId: String(application.id),
+        properties: {
+          userId: actorUserId,
+        },
+      });
+
+      return res.json(application);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  app.get("/api/seller/application", async (req, res) => {
+    try {
+      const actorUserId = await requireActorUserId(req, res);
+      const application = await storage.getSellerApplicationByUserId(actorUserId);
+      if (!application) {
+        return res.status(404).json({ message: "Not found" });
+      }
+      return res.json(application);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
   
   // Upload video
   app.post("/api/videos/upload", upload.single("video"), async (req, res) => {
@@ -95,6 +151,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const video = await storage.createVideo(result.data);
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "upload_completed",
+        subjectType: "video",
+        subjectId: String(video.id),
+        properties: {
+          size: video.size,
+          mimetype: video.mimetype,
+        },
+      });
+
       res.json(video);
     } catch (error) {
       res.status(500).json({ message: "Failed to upload video", error: getErrorMessage(error) });
@@ -150,6 +219,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const job = await storage.createProcessingJob(result.data);
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "job_created",
+        subjectType: "processing_job",
+        subjectId: String(job.id),
+        properties: { type: job.type, videoId: job.videoId },
+      });
       
       // Start processing simulation
       setTimeout(async () => {
@@ -179,6 +257,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const job = await storage.createProcessingJob(result.data);
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "job_created",
+        subjectType: "processing_job",
+        subjectId: String(job.id),
+        properties: { type: job.type, videoId: job.videoId },
+      });
       
       // Start processing simulation
       setTimeout(async () => {
