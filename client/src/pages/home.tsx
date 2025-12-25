@@ -8,6 +8,7 @@ import ProcessingQueue from "@/components/processing-queue";
 import AIPromptBox from "@/components/ai-prompt-box";
 import SkillsetMarketplace from "@/components/skillset-marketplace";
 import { Link } from "wouter";
+import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
 // Use inline SVG logo matching the uploaded design
 
 export default function Home() {
@@ -69,6 +70,10 @@ export default function Home() {
           </div>
         </div>
       </header>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+        <DevAuthSwitcher />
+      </div>
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 relative z-20">

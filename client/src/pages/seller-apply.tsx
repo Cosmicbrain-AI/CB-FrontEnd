@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
 
 type SellerApplication = {
   id: number;
@@ -47,6 +48,7 @@ export default function SellerApplyPage() {
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="mx-auto max-w-2xl space-y-6">
+        <DevAuthSwitcher />
         <Card>
           <CardHeader>
             <CardTitle>Apply to Sell</CardTitle>
@@ -113,6 +115,7 @@ export function SellerStatusPage({ application }: { application: SellerApplicati
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="mx-auto max-w-2xl space-y-6">
+        <DevAuthSwitcher />
         <Card>
           <CardHeader>
             <CardTitle>Seller status</CardTitle>
@@ -175,4 +178,3 @@ export function SellerStatusPage({ application }: { application: SellerApplicati
     </div>
   );
 }
-

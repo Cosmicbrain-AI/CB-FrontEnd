@@ -57,6 +57,9 @@ Client (export before `npm run dev`):
 export VITE_DEV_AUTH=true
 export VITE_DEV_AUTH_USER_ID=seller-user-1
 export VITE_DEV_AUTH_ROLE=seller   # or admin
+
+# You can also switch user/role at runtime using the "Dev Auth" switcher
+# shown at the top of key pages when VITE_DEV_AUTH=true.
 ```
 
 ### Observability / analytics

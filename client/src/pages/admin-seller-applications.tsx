@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
 
 type SellerApplication = {
   id: number;
@@ -68,6 +69,7 @@ export default function AdminSellerApplicationsPage() {
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="mx-auto max-w-5xl space-y-6">
+        <DevAuthSwitcher />
         <Card>
           <CardHeader>
             <CardTitle>Admin: Seller Applications</CardTitle>
@@ -164,4 +166,3 @@ export default function AdminSellerApplicationsPage() {
     </div>
   );
 }
-
