@@ -15,6 +15,7 @@ import { isSuperTokensEnabled } from "./auth/supertokens";
 import { trackEvent } from "./observability/analytics";
 import { requireActorUserId } from "./auth/actor";
 import { requireAdminActor } from "./auth/admin";
+import { getSellerDashboardSummary } from "./analytics/sellerAnalytics";
 
 // Configure multer for file uploads
 const uploadDir = path.join(process.cwd(), "uploads");
@@ -216,6 +217,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       return res.json({ application, user: updatedUser });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller analytics (Phase I UI)
+  app.get("/api/seller/dashboard/summary", async (req, res) => {
+    try {
+      const actorUserId = await requireActorUserId(req, res);
+      const summary = await getSellerDashboardSummary({ sellerUserId: actorUserId });
+      return res.json(summary);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });

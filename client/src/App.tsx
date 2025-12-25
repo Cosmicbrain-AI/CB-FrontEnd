@@ -7,6 +7,7 @@ import Home from "@/pages/home";
 import NotFound from "@/pages/not-found";
 import SellerApplyPage from "@/pages/seller-apply";
 import AdminSellerApplicationsPage from "@/pages/admin-seller-applications";
+import SellerDashboardPage from "@/pages/seller-dashboard";
 
 function Router() {
   return (
@@ -14,6 +15,7 @@ function Router() {
       <Route path="/" component={Home} />
       <Route path="/seller/apply" component={SellerApplyPage} />
       <Route path="/seller/status" component={SellerApplyPage} />
+      <Route path="/seller/dashboard" component={SellerDashboardPage} />
       <Route path="/admin/seller-applications" component={AdminSellerApplicationsPage} />
       <Route component={NotFound} />
     </Switch>

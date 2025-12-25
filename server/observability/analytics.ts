@@ -1,8 +1,7 @@
 import type { Request, Response } from "express";
-import { createHash, randomUUID } from "crypto";
+import { createHash } from "crypto";
 import type { InsertAnalyticsEvent } from "@shared/schema";
-import { analyticsEvents } from "@shared/schema";
-import { getDb } from "../db";
+import { storeAnalyticsEvent } from "./analyticsStore";
 import { isSuperTokensEnabled } from "../auth/supertokens";
 import Session from "supertokens-node/recipe/session";
 
@@ -46,6 +45,21 @@ export async function trackEvent(input: TrackEventInput) {
     }
   }
 
+  // Dev/test fallback: if we don't have a SuperTokens session, use the explicit headers.
+  // This is only safe when the server has enabled DEV_AUTH_BYPASS or tests are running.
+  if (
+    request &&
+    !actorUserId &&
+    (process.env.NODE_ENV === "test" || process.env.DEV_AUTH_BYPASS === "true")
+  ) {
+    const headerUserId = request.header("x-test-user-id");
+    const headerRole = request.header("x-test-user-role");
+    if (headerUserId) {
+      actorUserId = headerUserId;
+      actorRole = headerRole ?? "anonymous";
+    }
+  }
+
   const event: InsertAnalyticsEvent = {
     eventName: input.eventName,
     actorUserId,
@@ -59,11 +73,10 @@ export async function trackEvent(input: TrackEventInput) {
     properties: input.properties ?? null,
   };
 
-  if (process.env.STORAGE_BACKEND === "db") {
-    const db = getDb();
-    await db.insert(analyticsEvents).values(event);
-  } else {
-    // Dev/test sink
-    console.info("[analytics]", JSON.stringify({ id: randomUUID(), ...event }));
+  await storeAnalyticsEvent(event);
+
+  // Dev/test sink
+  if (process.env.STORAGE_BACKEND !== "db") {
+    console.info("[analytics]", JSON.stringify(event));
   }
 }
