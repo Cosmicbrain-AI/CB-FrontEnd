@@ -41,7 +41,14 @@ export async function setupVite(app: Express, server: Server) {
   });
 
   app.use(vite.middlewares);
+  // IMPORTANT:
+  // This catch-all must only serve the SPA for GET/HEAD.
+  // If we intercept POST/PUT/etc, we break APIs mounted earlier in the stack
+  // (notably SuperTokens /auth/* routes).
   app.use("*", async (req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      return next();
+    }
     const url = req.originalUrl;
 
     try {

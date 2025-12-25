@@ -62,15 +62,20 @@ export default function MarketplacePage() {
   }, [listings, qcTier, search, sortBy]);
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <DevAuthSwitcher />
+    <div className="relative min-h-screen overflow-hidden">
+      <div className="absolute inset-0 gradient-mesh opacity-25" />
+      <div className="relative p-6">
+        <div className="mx-auto max-w-6xl space-y-6">
+          <DevAuthSwitcher />
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Marketplace (Datasets + Models) — Design Stub</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
+          <Card className="glass border-purple-500/20">
+            <CardHeader>
+              <CardTitle>Marketplace (Datasets + Models)</CardTitle>
+              <div className="text-sm text-muted-foreground">
+                Browse versioned datasets with robot replay previews and QC tiers.
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <div>
                 <div className="text-sm font-medium">Search</div>
@@ -115,6 +120,7 @@ export default function MarketplacePage() {
             </div>
           </CardContent>
         </Card>
+        </div>
       </div>
     </div>
   );
@@ -126,7 +132,7 @@ function ListingCard({ listing, robots }: { listing: DatasetListing; robots: Rob
     .slice(0, 3);
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="glass border-purple-500/20 overflow-hidden">
       <CardHeader>
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -187,4 +193,3 @@ function ListingCard({ listing, robots }: { listing: DatasetListing; robots: Rob
     </Card>
   );
 }
-

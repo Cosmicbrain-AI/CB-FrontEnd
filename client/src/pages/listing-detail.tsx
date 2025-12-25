@@ -51,8 +51,9 @@ export default function ListingDetailPage() {
 
   if (!listingId) {
     return (
-      <div className="min-h-screen bg-background p-6">
-        <div className="mx-auto max-w-3xl">
+      <div className="relative min-h-screen overflow-hidden p-6">
+        <div className="absolute inset-0 gradient-mesh opacity-25" />
+        <div className="relative mx-auto max-w-3xl">
           <Card>
             <CardHeader>
               <CardTitle>Not found</CardTitle>
@@ -70,8 +71,9 @@ export default function ListingDetailPage() {
   const analytics = analyticsResp?.analytics ?? null;
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
+    <div className="relative min-h-screen overflow-hidden p-6">
+      <div className="absolute inset-0 gradient-mesh opacity-25" />
+      <div className="relative mx-auto max-w-6xl space-y-6">
         <DevAuthSwitcher />
 
         <div className="flex items-center justify-between">
@@ -112,7 +114,7 @@ export default function ListingDetailPage() {
 
           <TabsContent value="preview" className="space-y-4">
             {listing ? (
-              <Card>
+              <Card className="glass border-purple-500/20">
                 <CardHeader>
                   <CardTitle>About</CardTitle>
                 </CardHeader>
@@ -135,16 +137,18 @@ export default function ListingDetailPage() {
             ) : null}
 
             {episodes.length ? (
-              <DatasetPreviewPlayer listingId={listingId} robots={robots} episode={episodes[0]} />
+              <div className="glass rounded-lg border border-purple-500/20 p-1">
+                <DatasetPreviewPlayer listingId={listingId} robots={robots} episode={episodes[0]} />
+              </div>
             ) : (
-              <Card>
+              <Card className="glass border-purple-500/20">
                 <CardHeader>
                   <CardTitle>Loading preview…</CardTitle>
                 </CardHeader>
               </Card>
             )}
 
-            <Card>
+            <Card className="glass border-purple-500/20">
               <CardHeader>
                 <CardTitle>Episodes</CardTitle>
               </CardHeader>
@@ -203,7 +207,7 @@ export default function ListingDetailPage() {
 function BundleBrowser({ bundle }: { bundle: BundleManifest | null }) {
   if (!bundle) {
     return (
-      <Card>
+      <Card className="glass border-purple-500/20">
         <CardHeader>
           <CardTitle>Loading bundle…</CardTitle>
         </CardHeader>
@@ -212,7 +216,7 @@ function BundleBrowser({ bundle }: { bundle: BundleManifest | null }) {
   }
 
   return (
-    <Card>
+    <Card className="glass border-purple-500/20">
       <CardHeader>
         <CardTitle>Bundle Browser</CardTitle>
       </CardHeader>
@@ -258,7 +262,7 @@ function ListingAnalyticsPanel({
 }) {
   if (!listing || !analytics) {
     return (
-      <Card>
+      <Card className="glass border-purple-500/20">
         <CardHeader>
           <CardTitle>Loading analytics…</CardTitle>
         </CardHeader>
@@ -287,7 +291,7 @@ function ListingAnalyticsPanel({
   );
 
   return (
-    <Card>
+    <Card className="glass border-purple-500/20">
       <CardHeader>
         <CardTitle>Performance (stub)</CardTitle>
       </CardHeader>

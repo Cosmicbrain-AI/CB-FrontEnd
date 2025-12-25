@@ -52,6 +52,16 @@
   --surface: hsl(224, 71%, 6%);
   --warning: hsl(36, 100%, 50%);
   --error: hsl(0, 73%, 41%);
+
+  /* Sidebar tokens (used by shadcn sidebar component) */
+  --sidebar-background: hsl(224, 71%, 6%);
+  --sidebar-foreground: hsl(213, 31%, 91%);
+  --sidebar-primary: hsl(263, 70%, 50%);
+  --sidebar-primary-foreground: hsl(210, 40%, 98%);
+  --sidebar-accent: hsl(215, 25%, 15%);
+  --sidebar-accent-foreground: hsl(210, 40%, 98%);
+  --sidebar-border: hsla(263, 70%, 50%, 0.25);
+  --sidebar-ring: hsl(263, 70%, 50%);
 }
 
 @layer base {

@@ -45,22 +45,25 @@ Create `.env` (do not commit) based on `.env.example`.
 Until SuperTokens web auth is wired in the frontend, you can enable a development-only
 UI flow using explicit env flags.
 
-Server (.env):
+As of PR0013, `npm run dev` defaults to enabling dev auth automatically:
+
+- `DEV_AUTH_BYPASS=true` (server)
+- `VITE_DEV_AUTH=true` (client)
+
+You can still override them if needed:
 
 ```bash
-DEV_AUTH_BYPASS=true
+DEV_AUTH_BYPASS=false VITE_DEV_AUTH=false npm run dev
 ```
 
-Client (export before `npm run dev`):
+And you can pin a default user/role via env if you prefer:
 
 ```bash
-export VITE_DEV_AUTH=true
 export VITE_DEV_AUTH_USER_ID=seller-user-1
 export VITE_DEV_AUTH_ROLE=seller   # or admin
-
-# You can also switch user/role at runtime using the "Dev Auth" switcher
-# shown at the top of key pages when VITE_DEV_AUTH=true.
 ```
+
+Or switch at runtime using the "Dev Auth" switcher shown at the top of key pages.
 
 ### Observability / analytics
 

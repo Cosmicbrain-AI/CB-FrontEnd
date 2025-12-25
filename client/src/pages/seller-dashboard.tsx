@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
+import { AlertTriangle, Sparkles, TrendingUp } from "lucide-react";
 
-import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
+import { SellerPortalLayout } from "@/components/seller-portal-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis, Bar, BarChart } from "recharts";
 import {
   ChartLegend,
   ChartLegendContent,
@@ -59,22 +60,98 @@ export default function SellerDashboardPage() {
   }, [marketplaceOverview]);
 
   return (
-    <div className="min-h-screen bg-background p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <DevAuthSwitcher />
+    <SellerPortalLayout title="Dashboard">
+      <div className="space-y-6">
 
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold">Seller Dashboard</h1>
-            <p className="text-sm text-muted-foreground">Phase I: pipeline + marketplace visibility</p>
-          </div>
-        </div>
+        <Card className="glass border-purple-500/20">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-purple-300" />
+              Highlights
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="rounded-lg border border-purple-500/20 bg-background/30 p-4">
+              <div className="text-sm text-muted-foreground">Today’s attention</div>
+              <div className="mt-1 text-2xl font-bold">+14% views</div>
+              <div className="mt-2 text-xs text-muted-foreground">vs last 24h (stub)</div>
+            </div>
+            <div className="rounded-lg border border-purple-500/20 bg-background/30 p-4">
+              <div className="text-sm text-muted-foreground">Top demand robot</div>
+              <div className="mt-1 text-2xl font-bold">UR5e</div>
+              <div className="mt-2 text-xs text-muted-foreground">buyers preview this robot most (stub)</div>
+            </div>
+            <div className="rounded-lg border border-purple-500/20 bg-background/30 p-4">
+              <div className="text-sm text-muted-foreground">Action needed</div>
+              <div className="mt-1 flex items-center gap-2 text-2xl font-bold">
+                <AlertTriangle className="h-5 w-5 text-warning" /> 2
+              </div>
+              <div className="mt-2 text-xs text-muted-foreground">episodes flagged for discontinuity (stub)</div>
+            </div>
+          </CardContent>
+        </Card>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <MetricCard title="Uploads" value={data?.uploadsCompleted ?? 0} loading={isLoading} />
           <MetricCard title="Jobs" value={data?.jobsCreated ?? 0} loading={isLoading} />
           <MetricCard title="Applied" value={data?.sellerApplied ?? 0} loading={isLoading} />
           <MetricCard title="Approved" value={data?.sellerApproved ?? 0} loading={isLoading} />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Card className="glass border-purple-500/20">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <TrendingUp className="h-4 w-4 text-purple-300" />
+                Revenue by listing (stub)
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ChartContainer
+                className="h-[260px]"
+                config={{
+                  revenue: { label: "Revenue", color: "hsl(var(--chart-1))" },
+                }}
+              >
+                <BarChart
+                  data={(marketplaceOverview?.topListings ?? []).map((l) => ({
+                    name: l.listingId,
+                    revenue: Math.round(l.revenueCents / 100),
+                  }))}
+                  margin={{ left: 12, right: 12 }}
+                >
+                  <CartesianGrid vertical={false} />
+                  <XAxis dataKey="name" tickLine={false} axisLine={false} tickMargin={8} />
+                  <YAxis tickLine={false} axisLine={false} tickMargin={8} width={40} />
+                  <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
+                  <Bar dataKey="revenue" fill="var(--color-revenue)" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ChartContainer>
+            </CardContent>
+          </Card>
+
+          <Card className="glass border-purple-500/20">
+            <CardHeader>
+              <CardTitle className="text-base">QC snapshot (stub)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Validated episodes</span>
+                <span className="font-mono">86%</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Avg IK success</span>
+                <span className="font-mono">97%</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Hard violations</span>
+                <span className="font-mono">0</span>
+              </div>
+              <div className="rounded-lg border border-dashed p-3 text-muted-foreground">
+                Next: drilldown by robot, per-episode flags, calibration tier histogram.
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
         <Tabs defaultValue="pipeline">
@@ -216,7 +293,7 @@ export default function SellerDashboardPage() {
         </Tabs>
 
       </div>
-    </div>
+    </SellerPortalLayout>
   );
 }
 
@@ -230,7 +307,7 @@ function MetricCard({
   loading: boolean;
 }) {
   return (
-    <Card>
+    <Card className="glass border-purple-500/20">
       <CardHeader>
         <CardTitle className="text-sm text-muted-foreground">{title}</CardTitle>
       </CardHeader>

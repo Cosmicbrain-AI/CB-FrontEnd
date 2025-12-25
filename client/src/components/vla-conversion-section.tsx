@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Cog, Download, Loader2, Sparkles, Bot, Eye, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Video, ProcessingJob, SyntheticVariation, VlaOutput } from "@shared/schema";
+import { AuthRequiredDialog } from "@/components/auth-required-dialog";
+import { isDevAuthEnabled } from "@/lib/devAuth";
 
 export default function VlaConversionSection() {
   const [selectedVideos, setSelectedVideos] = useState<number[]>([]);
@@ -21,6 +23,9 @@ export default function VlaConversionSection() {
   const [robotRecommendations, setRobotRecommendations] = useState<any[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const { toast } = useToast();
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+
+  const authEnabled = useMemo(() => !isDevAuthEnabled(), []);
 
   const { data: videos = [] } = useQuery<Video[]>({
     queryKey: ["/api/videos"],
@@ -63,6 +68,10 @@ export default function VlaConversionSection() {
 
   const convertMutation = useMutation({
     mutationFn: async () => {
+      if (authEnabled) {
+        setAuthDialogOpen(true);
+        throw new Error("Sign in required");
+      }
       if (selectedVideos.length === 0) {
         throw new Error("Please select at least one video for conversion");
       }
@@ -90,6 +99,7 @@ export default function VlaConversionSection() {
       });
     },
     onError: (error: Error) => {
+      if (error.message === "Sign in required") return;
       toast({
         title: "Conversion failed",
         description: error.message,
@@ -420,6 +430,12 @@ export default function VlaConversionSection() {
           )}
           Convert to VLA Format
         </Button>
+
+        <AuthRequiredDialog
+          open={authDialogOpen}
+          onOpenChange={setAuthDialogOpen}
+          intent="vla"
+        />
 
         {/* Conversion Status */}
         {currentVlaJob && (
