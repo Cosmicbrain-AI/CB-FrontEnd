@@ -3,8 +3,10 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { SuperTokensWrapper } from "supertokens-auth-react";
 import Home from "@/pages/home";
 import NotFound from "@/pages/not-found";
+import AuthPageRoute from "@/pages/auth";
 import SellerApplyPage from "@/pages/seller-apply";
 import AdminSellerApplicationsPage from "@/pages/admin-seller-applications";
 import SellerDashboardPage from "@/pages/seller-dashboard";
@@ -17,10 +19,11 @@ import SellerPayoutsPage from "@/pages/seller-payouts";
 import SellerSettingsPage from "@/pages/seller-settings";
 import MarketplacePage from "@/pages/marketplace";
 import ListingDetailPage from "@/pages/listing-detail";
-
 function Router() {
   return (
     <Switch>
+      <Route path="/auth" component={AuthPageRoute} />
+      <Route path="/auth/:rest" component={AuthPageRoute} />
       <Route path="/" component={Home} />
       <Route path="/seller/apply" component={SellerApplyPage} />
       <Route path="/seller/status" component={SellerApplyPage} />
@@ -43,12 +46,14 @@ function Router() {
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <SuperTokensWrapper>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <Toaster />
+          <Router />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </SuperTokensWrapper>
   );
 }
 
