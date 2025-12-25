@@ -147,7 +147,7 @@ Test plan:
 Goal: real, secure auth & sessions.
 
 Deliverables:
-- SuperTokens core + Node + React integration
+- SuperTokens core + Node integration (React auth pages come later)
 - Auth routes wired (sign in/up), plus session verification middleware
 - `GET /api/auth/me` endpoint
 - DB table `users` (app-level user profile keyed by SuperTokens userId)

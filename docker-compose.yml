@@ -11,6 +11,16 @@ services:
     volumes:
       - cb_postgres_data:/var/lib/postgresql/data
 
+  supertokens:
+    image: supertokens/supertokens-postgresql:latest
+    container_name: cb_supertokens
+    depends_on:
+      - postgres
+    environment:
+      POSTGRESQL_CONNECTION_URI: postgres://cb:cb@postgres:5432/cb
+      SUPERTOKENS_PORT: 3567
+    ports:
+      - "3567:3567"
+
 volumes:
   cb_postgres_data:
-

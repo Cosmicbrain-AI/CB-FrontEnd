@@ -37,6 +37,18 @@ Then apply schema:
 npm run db:push
 ```
 
+### SuperTokens (required once PR0006 lands)
+
+```bash
+docker compose up -d supertokens
+```
+
+Ensure `.env` contains:
+
+```bash
+SUPERTOKENS_CONNECTION_URI=http://localhost:3567
+```
+
 ---
 
 ## 1) Demo roles

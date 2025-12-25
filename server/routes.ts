@@ -6,6 +6,8 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 import { insertVideoSchema, insertProcessingJobSchema } from "@shared/schema";
+import Session from "supertokens-node/recipe/session";
+import { isSuperTokensEnabled } from "./auth/supertokens";
 
 // Configure multer for file uploads
 const uploadDir = path.join(process.cwd(), "uploads");
@@ -42,6 +44,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Health (used by smoke tests and hosting readiness checks)
   app.get("/api/healthz", (_req, res) => {
     res.json({ status: "ok" });
+  });
+
+  // Auth identity endpoint (works with SuperTokens sessions)
+  // If SuperTokens is not configured, it returns null.
+  app.get("/api/auth/me", async (_req, res) => {
+    if (!isSuperTokensEnabled()) {
+      return res.json(null);
+    }
+
+    const session = await Session.getSession(_req, res, { sessionRequired: false });
+    if (!session) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    // Best-effort user upsert so marketplace can attach roles and seller status.
+    const userId = session.getUserId();
+    const user = await storage.upsertUserBySuperTokensId({
+      supertokensUserId: userId,
+      role: "buyer",
+      sellerStatus: "unapproved",
+    });
+
+    return res.json({
+      userId: user.supertokensUserId,
+      role: user.role,
+      sellerStatus: user.sellerStatus,
+      email: user.email,
+    });
   });
   
   // Upload video

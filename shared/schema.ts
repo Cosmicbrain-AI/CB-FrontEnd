@@ -2,6 +2,23 @@ import { pgTable, text, serial, integer, boolean, timestamp, jsonb } from "drizz
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+/**
+ * App-level user profile keyed by the SuperTokens userId.
+ *
+ * SuperTokens is the system of record for identity + sessions.
+ * Our DB is the system of record for marketplace authorization state
+ * (role, sellerStatus, and later seller application + entitlements).
+ */
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  supertokensUserId: text("supertokens_user_id").notNull().unique(),
+  email: text("email"),
+  role: text("role").notNull().default("buyer"), // buyer | seller | admin
+  sellerStatus: text("seller_status").notNull().default("unapproved"), // unapproved | approved | suspended
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const videos = pgTable("videos", {
   id: serial("id").primaryKey(),
   filename: text("filename").notNull(),
@@ -48,6 +65,12 @@ export const vlaOutputs = pgTable("vla_outputs", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const insertUserSchema = createInsertSchema(users).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 export const insertVideoSchema = createInsertSchema(videos).omit({
   id: true,
   uploadedAt: true,
@@ -68,6 +91,9 @@ export const insertVlaOutputSchema = createInsertSchema(vlaOutputs).omit({
   id: true,
   createdAt: true,
 });
+
+export type User = typeof users.$inferSelect;
+export type InsertUser = z.infer<typeof insertUserSchema>;
 
 export type Video = typeof videos.$inferSelect;
 export type InsertVideo = z.infer<typeof insertVideoSchema>;

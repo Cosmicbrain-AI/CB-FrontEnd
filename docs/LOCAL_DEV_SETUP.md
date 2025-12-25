@@ -76,6 +76,18 @@ Apply schema:
 npm run db:push
 ```
 
+### SuperTokens (local)
+
+```bash
+docker compose up -d supertokens
+```
+
+Then set in `.env`:
+
+```bash
+SUPERTOKENS_CONNECTION_URI=http://localhost:3567
+```
+
 ---
 
 ## 5) Golden validation commands
