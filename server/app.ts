@@ -2,6 +2,7 @@ import express from "express";
 import { log } from "./vite";
 import { ensureSuperTokensInit, isSuperTokensEnabled } from "./auth/supertokens";
 import { middleware as superTokensMiddleware, errorHandler as superTokensErrorHandler } from "supertokens-node/framework/express";
+import { requestIdMiddleware } from "./observability/requestId";
 
 /**
  * Create an Express app instance without binding a port.
@@ -17,6 +18,7 @@ export function createExpressApp() {
   ensureSuperTokensInit();
 
   const app = express();
+  app.use(requestIdMiddleware);
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
 
@@ -40,7 +42,8 @@ export function createExpressApp() {
     res.on("finish", () => {
       const duration = Date.now() - start;
       if (path.startsWith("/api")) {
-        let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
+        const reqId = req.requestId ?? "-";
+        let logLine = `[${reqId}] ${req.method} ${path} ${res.statusCode} in ${duration}ms`;
         if (capturedJsonResponse) {
           logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
         }

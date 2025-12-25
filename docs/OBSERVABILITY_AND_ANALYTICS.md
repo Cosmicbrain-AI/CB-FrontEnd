@@ -167,6 +167,13 @@ We will implement analytics in 3 layers:
    - Phase I: simple SQL queries in admin/seller dashboards
    - later: materialized daily rollups and BI tooling (Metabase/Superset)
 
+### Current implementation status
+
+As of PR0007, we have:
+- `X-Request-Id` propagation on all API requests
+- `trackEvent()` helper that logs to console by default
+- `analytics_events` table in the shared Drizzle schema (used when `STORAGE_BACKEND=db`)
+
 ---
 
 ## 6) Privacy + security
@@ -174,4 +181,3 @@ We will implement analytics in 3 layers:
 - Never store raw IP addresses; store an HMAC hash (rotatable secret).
 - Do not store secrets or payment instrument details in analytics events.
 - Treat analytics events as production data: access-controlled.
-

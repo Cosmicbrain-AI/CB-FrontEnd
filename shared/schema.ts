@@ -2,6 +2,35 @@ import { pgTable, text, serial, integer, boolean, timestamp, jsonb } from "drizz
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+export const analyticsEvents = pgTable("analytics_events", {
+  id: serial("id").primaryKey(),
+  eventName: text("event_name").notNull(),
+  occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+
+  // Actor identity
+  actorUserId: text("actor_user_id"),
+  actorRole: text("actor_role"),
+  sessionId: text("session_id"),
+
+  // Correlation
+  requestId: text("request_id"),
+
+  // Subject of event
+  subjectType: text("subject_type"),
+  subjectId: text("subject_id"),
+
+  // Privacy-conscious context
+  ipHash: text("ip_hash"),
+  userAgent: text("user_agent"),
+
+  properties: jsonb("properties"),
+});
+
+export const insertAnalyticsEventSchema = createInsertSchema(analyticsEvents).omit({
+  id: true,
+  occurredAt: true,
+});
+
 /**
  * App-level user profile keyed by the SuperTokens userId.
  *
@@ -17,6 +46,24 @@ export const users = pgTable("users", {
   sellerStatus: text("seller_status").notNull().default("unapproved"), // unapproved | approved | suspended
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const sellerApplications = pgTable("seller_applications", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  status: text("status").notNull().default("pending"), // pending | approved | rejected
+  companyName: text("company_name"),
+  website: text("website"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSellerApplicationSchema = createInsertSchema(sellerApplications).omit({
+  id: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
 });
 
 export const videos = pgTable("videos", {
@@ -94,6 +141,12 @@ export const insertVlaOutputSchema = createInsertSchema(vlaOutputs).omit({
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
+
+export type AnalyticsEvent = typeof analyticsEvents.$inferSelect;
+export type InsertAnalyticsEvent = z.infer<typeof insertAnalyticsEventSchema>;
+
+export type SellerApplication = typeof sellerApplications.$inferSelect;
+export type InsertSellerApplication = z.infer<typeof insertSellerApplicationSchema>;
 
 export type Video = typeof videos.$inferSelect;
 export type InsertVideo = z.infer<typeof insertVideoSchema>;

@@ -1,5 +1,6 @@
 import { 
   users,
+  sellerApplications,
   videos, 
   processingJobs, 
   syntheticVariations, 
@@ -13,7 +14,7 @@ import {
   type VlaOutput,
   type InsertVlaOutput
 } from "@shared/schema";
-import type { InsertUser, User } from "@shared/schema";
+import type { InsertSellerApplication, InsertUser, SellerApplication, User } from "@shared/schema";
 import { getDb } from "./db";
 import { desc, eq } from "drizzle-orm";
 
@@ -30,6 +31,10 @@ export interface IStorage {
   // User operations
   upsertUserBySuperTokensId(user: InsertUser): Promise<User>;
   getUserBySuperTokensId(supertokensUserId: string): Promise<User | undefined>;
+
+  // Seller application operations
+  createSellerApplication(application: InsertSellerApplication): Promise<SellerApplication>;
+  getSellerApplicationByUserId(userId: string): Promise<SellerApplication | undefined>;
 
   // Video operations
   createVideo(video: InsertVideo): Promise<Video>;
@@ -57,6 +62,7 @@ export class MemStorage implements IStorage {
   private users: Map<string, User>;
   private videos: Map<number, Video>;
   private processingJobs: Map<number, ProcessingJob>;
+  private sellerApplications: Map<string, SellerApplication>;
   private syntheticVariations: Map<number, SyntheticVariation>;
   private vlaOutputs: Map<number, VlaOutput>;
   private currentVideoId: number;
@@ -66,6 +72,7 @@ export class MemStorage implements IStorage {
 
   constructor() {
     this.users = new Map();
+    this.sellerApplications = new Map();
     this.videos = new Map();
     this.processingJobs = new Map();
     this.syntheticVariations = new Map();
@@ -74,6 +81,41 @@ export class MemStorage implements IStorage {
     this.currentJobId = 1;
     this.currentVariationId = 1;
     this.currentVlaOutputId = 1;
+  }
+
+  async createSellerApplication(application: InsertSellerApplication): Promise<SellerApplication> {
+    const now = new Date();
+    const existing = this.sellerApplications.get(application.userId);
+    if (existing) {
+      // Only one active application per user; keep id stable.
+      const updated: SellerApplication = {
+        ...existing,
+        companyName: application.companyName ?? existing.companyName,
+        website: application.website ?? existing.website,
+        notes: application.notes ?? existing.notes,
+        updatedAt: now,
+      };
+      this.sellerApplications.set(application.userId, updated);
+      return updated;
+    }
+
+    const id = this.sellerApplications.size + 1;
+    const created: SellerApplication = {
+      id,
+      userId: application.userId,
+      status: "pending",
+      companyName: application.companyName ?? null,
+      website: application.website ?? null,
+      notes: application.notes ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.sellerApplications.set(application.userId, created);
+    return created;
+  }
+
+  async getSellerApplicationByUserId(userId: string): Promise<SellerApplication | undefined> {
+    return this.sellerApplications.get(userId);
   }
 
   async upsertUserBySuperTokensId(insertUser: InsertUser): Promise<User> {
@@ -254,6 +296,43 @@ export class DbStorage implements IStorage {
       .where(eq(users.supertokensUserId, supertokensUserId))
       .limit(1);
     return user;
+  }
+
+  async createSellerApplication(
+    application: InsertSellerApplication,
+  ): Promise<SellerApplication> {
+    const db = getDb();
+    const now = new Date();
+    const [created] = await db
+      .insert(sellerApplications)
+      .values({
+        ...application,
+        companyName: application.companyName ?? null,
+        website: application.website ?? null,
+        notes: application.notes ?? null,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: sellerApplications.userId,
+        set: {
+          companyName: application.companyName ?? null,
+          website: application.website ?? null,
+          notes: application.notes ?? null,
+          updatedAt: now,
+        },
+      })
+      .returning();
+    return created;
+  }
+
+  async getSellerApplicationByUserId(userId: string): Promise<SellerApplication | undefined> {
+    const db = getDb();
+    const [application] = await db
+      .select()
+      .from(sellerApplications)
+      .where(eq(sellerApplications.userId, userId))
+      .limit(1);
+    return application;
   }
   async createVideo(insertVideo: InsertVideo): Promise<Video> {
     const db = getDb();

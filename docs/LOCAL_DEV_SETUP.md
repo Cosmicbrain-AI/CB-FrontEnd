@@ -40,6 +40,14 @@ npm ci
 
 Create `.env` (do not commit) based on `.env.example`.
 
+### Observability / analytics
+
+Optional (recommended) to avoid reversible IP hashes:
+
+```bash
+ANALYTICS_IP_HASH_SECRET=<random-secret>
+```
+
 For now, the server defaults to in-memory storage, but DB-backed storage is available:
 
 - `STORAGE_BACKEND=memory|db`
