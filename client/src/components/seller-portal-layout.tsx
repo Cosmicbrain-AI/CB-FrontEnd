@@ -115,9 +115,13 @@ export function SellerPortalLayout({
         </SidebarFooter>
       </Sidebar>
 
-      <SidebarInset>
-        <div className="min-h-screen">
-          <div className="sticky top-0 z-10 border-b border-purple-500/10 bg-background/40 backdrop-blur">
+      <SidebarInset className="bg-transparent">
+        <div className="relative min-h-screen overflow-hidden">
+          {/* Background gradient mesh (matches homepage vibe) */}
+          <div className="absolute inset-0 gradient-mesh opacity-25" />
+
+          <div className="relative">
+          <div className="sticky top-0 z-10 glass border-b border-purple-500/20">
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
               <div className="min-w-0">
                 <div className="text-xs text-muted-foreground">Seller Portal</div>
@@ -135,9 +139,9 @@ export function SellerPortalLayout({
           </div>
 
           <div className="mx-auto max-w-6xl px-6 py-6">{children}</div>
+          </div>
         </div>
       </SidebarInset>
     </SidebarProvider>
   );
 }
-

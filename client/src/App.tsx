@@ -14,6 +14,7 @@ import SellerOrdersPage from "@/pages/seller-orders";
 import SellerBundlesPage from "@/pages/seller-bundles";
 import SellerAnalyticsPage from "@/pages/seller-analytics";
 import SellerPayoutsPage from "@/pages/seller-payouts";
+import SellerSettingsPage from "@/pages/seller-settings";
 import MarketplacePage from "@/pages/marketplace";
 import ListingDetailPage from "@/pages/listing-detail";
 
@@ -31,6 +32,7 @@ function Router() {
       <Route path="/seller/bundles" component={SellerBundlesPage} />
       <Route path="/seller/analytics" component={SellerAnalyticsPage} />
       <Route path="/seller/payouts" component={SellerPayoutsPage} />
+      <Route path="/seller/settings" component={SellerSettingsPage} />
       <Route path="/marketplace" component={MarketplacePage} />
       <Route path="/marketplace/listing/:listingId" component={ListingDetailPage} />
       <Route path="/admin/seller-applications" component={AdminSellerApplicationsPage} />
