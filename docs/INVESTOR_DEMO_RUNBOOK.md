@@ -107,6 +107,20 @@ Expected outcome:
 
 ---
 
+## UI stub walkthrough (design iteration)
+
+These pages are fully clickable (mock data):
+
+- Buyer marketplace: `/marketplace`
+- Listing detail: `/marketplace/listing/ds_001`
+  - Preview tab: robot selector + episode preview (stub player)
+  - Bundle browser tab: file manifest / artifacts (stub)
+  - Analytics tab: listing funnel time-series (stub)
+- Seller dashboard: `/seller/dashboard`
+  - Marketplace tab: seller-wide funnel, top listings, payouts (stub)
+
+---
+
 ## 3) “Evidence artifacts” to point at
 
 For investors, explicitly show:

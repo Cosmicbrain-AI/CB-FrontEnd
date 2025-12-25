@@ -16,6 +16,15 @@ import { trackEvent } from "./observability/analytics";
 import { requireActorUserId } from "./auth/actor";
 import { requireAdminActor } from "./auth/admin";
 import { getSellerDashboardSummary } from "./analytics/sellerAnalytics";
+import { getSellerMarketplaceOverview } from "./analytics/sellerMarketplaceOverview";
+import {
+  LISTINGS,
+  ROBOTS,
+  getBundleManifest,
+  getEpisodes,
+  getListingAnalytics,
+  getListingById,
+} from "./marketplace/mockMarketplace";
 
 // Configure multer for file uploads
 const uploadDir = path.join(process.cwd(), "uploads");
@@ -233,6 +242,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
     }
+  });
+
+  app.get("/api/seller/marketplace/overview", async (req, res) => {
+    try {
+      const actorUserId = await requireActorUserId(req, res);
+      const overview = getSellerMarketplaceOverview(actorUserId);
+      return res.json(overview);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Marketplace (stub, Phase I design iteration)
+  app.get("/api/marketplace/listings", async (_req, res) => {
+    return res.json({ listings: LISTINGS, robots: ROBOTS });
+  });
+
+  app.get("/api/marketplace/listings/:listingId", async (req, res) => {
+    const listing = getListingById(req.params.listingId);
+    if (!listing) return res.status(404).json({ message: "Not found" });
+    return res.json({ listing });
+  });
+
+  app.get("/api/marketplace/listings/:listingId/bundle", async (req, res) => {
+    const bundle = getBundleManifest(req.params.listingId);
+    if (!bundle) return res.status(404).json({ message: "Not found" });
+    return res.json({ bundle });
+  });
+
+  app.get("/api/marketplace/listings/:listingId/episodes", async (req, res) => {
+    const episodes = getEpisodes(req.params.listingId);
+    if (!episodes) return res.status(404).json({ message: "Not found" });
+    return res.json({ episodes, robots: ROBOTS });
+  });
+
+  app.get("/api/marketplace/listings/:listingId/analytics", async (req, res) => {
+    const analytics = getListingAnalytics(req.params.listingId);
+    if (!analytics) return res.status(404).json({ message: "Not found" });
+    return res.json({ analytics });
   });
   
   // Upload video

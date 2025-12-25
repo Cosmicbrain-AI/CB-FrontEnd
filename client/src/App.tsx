@@ -8,6 +8,8 @@ import NotFound from "@/pages/not-found";
 import SellerApplyPage from "@/pages/seller-apply";
 import AdminSellerApplicationsPage from "@/pages/admin-seller-applications";
 import SellerDashboardPage from "@/pages/seller-dashboard";
+import MarketplacePage from "@/pages/marketplace";
+import ListingDetailPage from "@/pages/listing-detail";
 
 function Router() {
   return (
@@ -16,6 +18,8 @@ function Router() {
       <Route path="/seller/apply" component={SellerApplyPage} />
       <Route path="/seller/status" component={SellerApplyPage} />
       <Route path="/seller/dashboard" component={SellerDashboardPage} />
+      <Route path="/marketplace" component={MarketplacePage} />
+      <Route path="/marketplace/listing/:listingId" component={ListingDetailPage} />
       <Route path="/admin/seller-applications" component={AdminSellerApplicationsPage} />
       <Route component={NotFound} />
     </Switch>
