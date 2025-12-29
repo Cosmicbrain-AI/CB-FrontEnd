@@ -39,6 +39,8 @@ export async function storeAnalyticsEvent(event: InsertAnalyticsEvent): Promise<
 
 export async function listAnalyticsEvents(input: {
   actorUserId?: string;
+  subjectType?: string;
+  subjectIds?: string[];
   since?: Date;
   eventNames?: string[];
   limit?: number;
@@ -50,9 +52,13 @@ export async function listAnalyticsEvents(input: {
 
     const whereClauses = [] as any[];
     if (input.actorUserId) whereClauses.push(eq(analyticsEvents.actorUserId, input.actorUserId));
+    if (input.subjectType) whereClauses.push(eq(analyticsEvents.subjectType, input.subjectType));
     if (input.since) whereClauses.push(gte(analyticsEvents.occurredAt, input.since));
     if (input.eventNames?.length) {
       whereClauses.push(inArray(analyticsEvents.eventName, input.eventNames));
+    }
+    if (input.subjectIds?.length) {
+      whereClauses.push(inArray(analyticsEvents.subjectId, input.subjectIds));
     }
 
     const rows = await db
@@ -83,6 +89,11 @@ export async function listAnalyticsEvents(input: {
 
   let events = inMemoryEvents;
   if (input.actorUserId) events = events.filter((e) => e.actorUserId === input.actorUserId);
+  if (input.subjectType) events = events.filter((e) => e.subjectType === input.subjectType);
+  if (input.subjectIds?.length) {
+    const set = new Set(input.subjectIds);
+    events = events.filter((e) => (e.subjectId ? set.has(e.subjectId) : false));
+  }
   if (input.since) events = events.filter((e) => e.occurredAt >= input.since!);
   if (input.eventNames?.length) {
     const set = new Set(input.eventNames);

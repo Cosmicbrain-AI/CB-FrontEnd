@@ -25,6 +25,11 @@ These IDs enable correlation across logs, traces, events, and DB rows.
 - `userId`: authenticated user id (SuperTokens)
 - `role`: `buyer | seller | admin`
 
+Current implementation note:
+- In production mode (SuperTokens enabled), `userId` comes from the session.
+- In local dev/test, we support `DEV_AUTH_BYPASS=true` and accept `X-Test-User-Id` / `X-Test-User-Role`
+  so the UI and Vitest integration tests can run without SuperTokens Core.
+
 ### Marketplace + pipeline entities
 
 - `videoId`
@@ -49,7 +54,7 @@ Minimum bar:
 
 Recommended SOTA path:
 - **OpenTelemetry** (traces + metrics)
-- Export to: Grafana Cloud / GCP Cloud Monitoring / Honeycomb
+- Export to: Grafana Cloud / Cloud Monitoring / Honeycomb
 - Error reporting: Sentry
 
 Key metrics to instrument:
@@ -118,15 +123,19 @@ Supplier upload + processing:
 - `qc_validated` (when Phase II lands)
 
 Marketplace funnel:
-- `listing_published`
-- `listing_viewed`
+- `listing_view`
 - `checkout_started`
 - `purchase_completed`
 
+Preview:
+- `preview_open`
+
 Delivery:
-- `download_link_issued`
 - `download_started`
-- `download_completed`
+
+Uploads + jobs:
+- `upload_completed`
+- `job_created`
 
 ---
 
@@ -169,10 +178,22 @@ We will implement analytics in 3 layers:
 
 ### Current implementation status
 
-As of PR0007, we have:
+As of the current `staging` state, we have:
 - `X-Request-Id` propagation on all API requests
-- `trackEvent()` helper that logs to console by default
-- `analytics_events` table in the shared Drizzle schema (used when `STORAGE_BACKEND=db`)
+- `trackEvent()` helper (`server/observability/analytics.ts`)
+  - In `STORAGE_BACKEND=db`, persists to Postgres table `analytics_events`
+  - Otherwise logs to console (dev/test)
+- Implemented events include:
+  - `upload_completed`
+  - `job_created`
+  - `seller_applied`, `seller_approved`, `seller_rejected`
+  - `listing_view`, `preview_open`
+  - `checkout_started`, `purchase_completed`
+  - `download_started`
+
+Known gap (explicitly planned):
+- Standardize a stable cross-device `sessionId` (and how we correlate it with SuperTokens identities)
+- Add `download_completed` (requires client-side confirmation callback or server byte-count tracking)
 
 ---
 

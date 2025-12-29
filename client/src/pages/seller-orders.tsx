@@ -1,16 +1,26 @@
+import { useQuery } from "@tanstack/react-query";
+
 import { SellerPortalLayout } from "@/components/seller-portal-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import type { SellerOrder } from "@/lib/sellerApi";
+import { usdFromCents } from "@/lib/marketplaceApi";
 
 export default function SellerOrdersPage() {
+  const { data: ordersResp } = useQuery<{ orders: SellerOrder[] }>({
+    queryKey: ["/api/seller/orders"],
+  });
+
+  const orders = ordersResp?.orders ?? [];
+
   return (
     <SellerPortalLayout title="Orders">
       <div className="space-y-6">
         <Card>
           <CardHeader>
-            <CardTitle>Orders & entitlements (stub)</CardTitle>
+            <CardTitle>Orders & entitlements</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <Input placeholder="Search buyer id / listing / order id…" />
@@ -38,22 +48,21 @@ export default function SellerOrdersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {[1, 2, 3, 4, 5].map((i) => (
-                    <tr key={i}>
+                  {orders.map((o) => (
+                    <tr key={o.id}>
                       <td className="py-3">
-                        <div className="font-mono">ord_{String(i).padStart(4, "0")}</div>
-                        <div className="text-xs text-muted-foreground">2025-12-24</div>
+                        <div className="font-mono">{o.orderId}</div>
+                        <div className="text-xs text-muted-foreground">{new Date(o.createdAt).toLocaleDateString()}</div>
                       </td>
                       <td className="py-3">
-                        <div className="font-medium">ds_001</div>
-                        <div className="text-xs text-muted-foreground">Kitchen Pick+Place</div>
+                        <div className="font-medium">#{o.listingId}</div>
                       </td>
-                      <td className="py-3 font-mono">buyer_{100 + i}</td>
-                      <td className="py-3 font-mono">$99.00</td>
+                      <td className="py-3 font-mono">{o.buyerUserId}</td>
+                      <td className="py-3 font-mono">{usdFromCents(o.amountCents)}</td>
                       <td className="py-3">
-                        <Badge variant={i % 5 === 0 ? "outline" : "secondary"}>{i % 5 === 0 ? "refunded" : "paid"}</Badge>
+                        <Badge variant={o.status === "paid" ? "secondary" : "outline"}>{o.status}</Badge>
                       </td>
-                      <td className="py-3 font-mono">{Math.min(3, i)}</td>
+                      <td className="py-3 font-mono">0</td>
                       <td className="py-3 text-right">
                         <div className="flex justify-end gap-2">
                           <Button size="sm" variant="outline" disabled>
@@ -66,6 +75,13 @@ export default function SellerOrdersPage() {
                       </td>
                     </tr>
                   ))}
+                  {!orders.length ? (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center text-sm text-muted-foreground">
+                        No orders yet.
+                      </td>
+                    </tr>
+                  ) : null}
                 </tbody>
               </table>
             </div>
@@ -75,4 +91,3 @@ export default function SellerOrdersPage() {
     </SellerPortalLayout>
   );
 }
-

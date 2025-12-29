@@ -1,7 +1,7 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
-import { AlertTriangle, Sparkles, TrendingUp } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useLocation } from "wouter";
+import { AlertTriangle, Sparkles, TrendingUp, Upload } from "lucide-react";
 
 import { SellerPortalLayout } from "@/components/seller-portal-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,10 @@ import type { SellerMarketplaceOverview } from "@/types/sellerMarketplace";
 import { usdFromCents } from "@/lib/marketplaceApi";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import type { SellerRun } from "@/lib/sellerApi";
+import { createListingFromRun } from "@/lib/sellerApi";
+import { queryClient } from "@/lib/queryClient";
 
 type SellerDashboardSummary = {
   uploadsCompleted: number;
@@ -29,6 +33,8 @@ type SellerDashboardSummary = {
 };
 
 export default function SellerDashboardPage() {
+  const [, setLocation] = useLocation();
+
   const { data, isLoading, error } = useQuery<SellerDashboardSummary>({
     queryKey: ["/api/seller/dashboard/summary"],
     retry: false,
@@ -41,6 +47,11 @@ export default function SellerDashboardPage() {
     refetchInterval: 5000,
   });
 
+  const { data: runsResp } = useQuery<{ runs: SellerRun[] }>({
+    queryKey: ["/api/seller/runs"],
+    retry: false,
+  });
+
   const chartData = useMemo(() => {
     return (data?.last30Days ?? []).map((d) => ({
       date: d.date.slice(5),
@@ -48,6 +59,18 @@ export default function SellerDashboardPage() {
       jobs: d.jobsCreated,
     }));
   }, [data]);
+
+  const createListingMutation = useMutation({
+    mutationFn: async (runId: string) => {
+      return await createListingFromRun({ runId });
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/listings"] });
+      setLocation(`/seller/listings/${data.listing.publicId}/edit`);
+    },
+  });
+
+  const recentRuns = (runsResp?.runs ?? []).slice(0, 5);
 
   const funnelSeries = useMemo(() => {
     return (marketplaceOverview?.last30Days ?? []).map((d) => ({
@@ -97,6 +120,53 @@ export default function SellerDashboardPage() {
           <MetricCard title="Applied" value={data?.sellerApplied ?? 0} loading={isLoading} />
           <MetricCard title="Approved" value={data?.sellerApproved ?? 0} loading={isLoading} />
         </div>
+
+        {recentRuns.length > 0 && (
+          <Card className="glass border-purple-500/20">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Upload className="h-4 w-4 text-purple-300" />
+                Recent Processing Runs
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-white/10">
+                      <th className="py-2 text-left">Run ID</th>
+                      <th className="py-2 text-left">Date</th>
+                      <th className="py-2 text-left">QC Tier</th>
+                      <th className="py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentRuns.map((run) => (
+                      <tr key={run.id} className="border-b border-white/5 last:border-0">
+                        <td className="py-3 font-mono text-xs">{run.runId}</td>
+                        <td className="py-3 text-muted-foreground">{new Date(run.createdAt).toLocaleDateString()}</td>
+                        <td className="py-3">
+                          <Badge variant="outline">{run.qcTier}</Badge>
+                        </td>
+                        <td className="py-3 text-right">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 text-xs"
+                            onClick={() => createListingMutation.mutate(run.runId)}
+                            disabled={createListingMutation.isPending}
+                          >
+                            Create Listing
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Card className="glass border-purple-500/20">

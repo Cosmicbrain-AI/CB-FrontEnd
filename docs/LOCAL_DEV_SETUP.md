@@ -13,8 +13,8 @@ This doc is written so any dev can get productive quickly.
 
 ## 1) Prerequisites
 
-- Node.js 20+
-- npm 9+
+- Node.js 22 (see `.nvmrc`)
+- npm 10+
 - Docker (recommended) for Postgres and SuperTokens locally
 
 We strongly recommend using **nvm** (Node Version Manager) and the repo-pinned Node version.
@@ -133,4 +133,5 @@ npm run build
 ```
 
 Notes:
-- `test` and `smoke` targets will be introduced in PR0002.
+- `npm run test` runs Vitest in `NODE_ENV=test`.
+- `npm run smoke` currently aliases `npm run test -- --reporter=verbose`.

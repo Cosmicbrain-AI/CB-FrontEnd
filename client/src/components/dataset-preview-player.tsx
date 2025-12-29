@@ -2,9 +2,7 @@ import { useMemo, useState } from "react";
 
 import type { EpisodeSummary, RobotSpec } from "@shared/marketplace";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type Props = {
@@ -26,6 +24,8 @@ export function DatasetPreviewPlayer({ listingId, robots, episode }: Props) {
 
   const robot = robots.find((r) => r.id === robotId);
 
+  const replayUrl = `/api/marketplace/listings/${listingId}/preview/replay.mp4`;
+
   return (
     <Card>
       <CardHeader>
@@ -41,36 +41,16 @@ export function DatasetPreviewPlayer({ listingId, robots, episode }: Props) {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* Placeholder viewer */}
+        {/* Preview viewer */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <div className="relative aspect-video w-full overflow-hidden rounded-lg border bg-muted">
-              <div className="absolute inset-0 grid place-items-center">
-                <div className="space-y-2 text-center">
-                  <div className="text-lg font-semibold">Robot replay viewer (stub)</div>
-                  <div className="text-sm text-muted-foreground">
-                    Listing <span className="font-mono">{listingId}</span> • Episode
-                    <span className="font-mono"> {episode.id}</span>
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    Selected robot: <span className="font-medium">{robot?.name ?? robotId}</span>
-                  </div>
-                  <div className="flex justify-center gap-2 pt-2">
-                    <Button size="sm" variant="outline" disabled>
-                      Play
-                    </Button>
-                    <Button size="sm" variant="outline" disabled>
-                      Pause
-                    </Button>
-                    <Button size="sm" disabled>
-                      Open MuJoCo Playground
-                    </Button>
-                  </div>
-                </div>
-              </div>
-              <div className="absolute bottom-3 left-3 right-3">
-                <Progress value={42} className="h-2" />
-              </div>
+              <video className="h-full w-full" controls preload="metadata">
+                <source src={replayUrl} type="video/mp4" />
+              </video>
+            </div>
+            <div className="mt-2 text-xs text-muted-foreground">
+              Preview source: <span className="font-mono">{replayUrl}</span>
             </div>
           </div>
 
@@ -132,4 +112,3 @@ export function DatasetPreviewPlayer({ listingId, robots, episode }: Props) {
     </Card>
   );
 }
-

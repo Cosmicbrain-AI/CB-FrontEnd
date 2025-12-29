@@ -5,3 +5,12 @@ server/public
 vite.config.ts.*
 *.tar.gz
 .env
+.env.*
+
+# Local pipeline artifacts (generated)
+runs/
+uploads/
+
+# Local DB artifacts (if any)
+*.sqlite
+*.sqlite3

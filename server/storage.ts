@@ -3,12 +3,27 @@ import {
   sellerApplications,
   videos, 
   processingJobs, 
+  processingRuns,
+  bundles,
+  listings,
+  orders,
+  entitlements,
   syntheticVariations, 
   vlaOutputs,
   type Video, 
   type InsertVideo,
   type ProcessingJob,
   type InsertProcessingJob,
+  type ProcessingRun,
+  type InsertProcessingRun,
+  type Bundle,
+  type InsertBundle,
+  type Listing,
+  type InsertListing,
+  type Order,
+  type InsertOrder,
+  type Entitlement,
+  type InsertEntitlement,
   type SyntheticVariation,
   type InsertSyntheticVariation,
   type VlaOutput,
@@ -16,7 +31,7 @@ import {
 } from "@shared/schema";
 import type { InsertSellerApplication, InsertUser, SellerApplication, User } from "@shared/schema";
 import { getDb } from "./db";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 
 type StorageBackend = "memory" | "db";
 
@@ -52,6 +67,35 @@ export interface IStorage {
   getVideo(id: number): Promise<Video | undefined>;
   getAllVideos(): Promise<Video[]>;
   deleteVideo(id: number): Promise<void>;
+  listVideosByOwner(ownerUserId: string): Promise<Video[]>;
+
+  // Marketplace core entities
+  createProcessingRun(run: InsertProcessingRun): Promise<ProcessingRun>;
+  getProcessingRun(id: number): Promise<ProcessingRun | undefined>;
+  getProcessingRunByRunId(runId: string): Promise<ProcessingRun | undefined>;
+  listProcessingRunsByOwner(ownerUserId: string): Promise<ProcessingRun[]>;
+
+  createBundle(bundle: InsertBundle): Promise<Bundle>;
+  getBundle(id: number): Promise<Bundle | undefined>;
+  getBundleByRunId(runDbId: number): Promise<Bundle | undefined>;
+  updateBundleById(id: number, updates: Partial<Bundle>): Promise<Bundle | undefined>;
+
+  createListing(listing: InsertListing): Promise<Listing>;
+  updateListingById(id: number, updates: Partial<Listing>): Promise<Listing | undefined>;
+  getListingByPublicId(publicId: string): Promise<Listing | undefined>;
+  getListingById(id: number): Promise<Listing | undefined>;
+  listListingsBySeller(sellerUserId: string): Promise<Listing[]>;
+  listPublishedListings(): Promise<Listing[]>;
+
+  createOrder(order: InsertOrder): Promise<Order>;
+  updateOrderById(id: number, updates: Partial<Order>): Promise<Order | undefined>;
+  getOrderByOrderId(orderId: string): Promise<Order | undefined>;
+  listOrdersBySeller(sellerUserId: string): Promise<Order[]>;
+  listOrdersByBuyer(buyerUserId: string): Promise<Order[]>;
+
+  createEntitlement(entitlement: InsertEntitlement): Promise<Entitlement>;
+  listEntitlementsByBuyer(buyerUserId: string): Promise<Entitlement[]>;
+  getEntitlementByEntitlementId(entitlementId: string): Promise<Entitlement | undefined>;
 
   // Processing job operations
   createProcessingJob(job: InsertProcessingJob): Promise<ProcessingJob>;
@@ -59,6 +103,7 @@ export interface IStorage {
   getAllProcessingJobs(): Promise<ProcessingJob[]>;
   updateProcessingJob(id: number, updates: Partial<ProcessingJob>): Promise<ProcessingJob | undefined>;
   getJobsByVideoId(videoId: number): Promise<ProcessingJob[]>;
+  listJobsByOwner(ownerUserId: string): Promise<ProcessingJob[]>;
 
   // Synthetic variation operations
   createSyntheticVariation(variation: InsertSyntheticVariation): Promise<SyntheticVariation>;
@@ -76,10 +121,20 @@ export class MemStorage implements IStorage {
   private sellerApplications: Map<string, SellerApplication>;
   private syntheticVariations: Map<number, SyntheticVariation>;
   private vlaOutputs: Map<number, VlaOutput>;
+  private processingRuns: Map<number, ProcessingRun>;
+  private bundles: Map<number, Bundle>;
+  private listings: Map<number, Listing>;
+  private orders: Map<number, Order>;
+  private entitlements: Map<number, Entitlement>;
   private currentVideoId: number;
   private currentJobId: number;
   private currentVariationId: number;
   private currentVlaOutputId: number;
+  private currentRunDbId: number;
+  private currentBundleId: number;
+  private currentListingId: number;
+  private currentOrderId: number;
+  private currentEntitlementId: number;
 
   constructor() {
     this.users = new Map();
@@ -88,10 +143,20 @@ export class MemStorage implements IStorage {
     this.processingJobs = new Map();
     this.syntheticVariations = new Map();
     this.vlaOutputs = new Map();
+    this.processingRuns = new Map();
+    this.bundles = new Map();
+    this.listings = new Map();
+    this.orders = new Map();
+    this.entitlements = new Map();
     this.currentVideoId = 1;
     this.currentJobId = 1;
     this.currentVariationId = 1;
     this.currentVlaOutputId = 1;
+    this.currentRunDbId = 1;
+    this.currentBundleId = 1;
+    this.currentListingId = 1;
+    this.currentOrderId = 1;
+    this.currentEntitlementId = 1;
   }
 
   async createSellerApplication(application: InsertSellerApplication): Promise<SellerApplication> {
@@ -223,12 +288,206 @@ export class MemStorage implements IStorage {
   async createVideo(insertVideo: InsertVideo): Promise<Video> {
     const id = this.currentVideoId++;
     const video: Video = { 
-      ...insertVideo, 
+      ...insertVideo,
       id, 
+      ownerUserId: insertVideo.ownerUserId ?? null,
       uploadedAt: new Date() 
     };
     this.videos.set(id, video);
     return video;
+  }
+
+  async createProcessingRun(insertRun: InsertProcessingRun): Promise<ProcessingRun> {
+    const id = this.currentRunDbId++;
+    const now = new Date();
+    const run: ProcessingRun = {
+      id,
+      runId: insertRun.runId,
+      ownerUserId: insertRun.ownerUserId,
+      sourceVideoId: insertRun.sourceVideoId,
+      status: (insertRun.status ?? "completed") as any,
+      qcTier: (insertRun.qcTier ?? "Unverified") as any,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.processingRuns.set(id, run);
+    return run;
+  }
+
+  async getProcessingRun(id: number): Promise<ProcessingRun | undefined> {
+    return this.processingRuns.get(id);
+  }
+
+  async getProcessingRunByRunId(runId: string): Promise<ProcessingRun | undefined> {
+    return Array.from(this.processingRuns.values()).find((r) => r.runId === runId);
+  }
+
+  async listProcessingRunsByOwner(ownerUserId: string): Promise<ProcessingRun[]> {
+    return Array.from(this.processingRuns.values())
+      .filter((r) => r.ownerUserId === ownerUserId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async createBundle(insertBundle: InsertBundle): Promise<Bundle> {
+    const id = this.currentBundleId++;
+    const now = new Date();
+    const bundle: Bundle = {
+      id,
+      runId: insertBundle.runId,
+      version: insertBundle.version,
+      manifest: insertBundle.manifest,
+      bundlePath: insertBundle.bundlePath,
+      totalBytes: insertBundle.totalBytes ?? 0,
+      createdAt: now,
+    };
+    this.bundles.set(id, bundle);
+    return bundle;
+  }
+
+  async getBundle(id: number): Promise<Bundle | undefined> {
+    return this.bundles.get(id);
+  }
+
+  async getBundleByRunId(runDbId: number): Promise<Bundle | undefined> {
+    return Array.from(this.bundles.values()).find((b) => b.runId === runDbId);
+  }
+
+  async updateBundleById(id: number, updates: Partial<Bundle>): Promise<Bundle | undefined> {
+    const existing = this.bundles.get(id);
+    if (!existing) return undefined;
+    const updated: Bundle = { ...existing, ...updates };
+    this.bundles.set(id, updated);
+    return updated;
+  }
+
+  async createListing(insertListing: InsertListing): Promise<Listing> {
+    const id = this.currentListingId++;
+    const now = new Date();
+    const listing: Listing = {
+      id,
+      publicId: insertListing.publicId,
+      sellerUserId: insertListing.sellerUserId,
+      bundleId: insertListing.bundleId,
+      kind: (insertListing.kind ?? "dataset") as any,
+      status: (insertListing.status ?? "draft") as any,
+      title: insertListing.title,
+      subtitle: insertListing.subtitle,
+      description: insertListing.description,
+      priceCents: insertListing.priceCents ?? 0,
+      currency: (insertListing.currency ?? "USD") as any,
+      qcTier: (insertListing.qcTier ?? "Unverified") as any,
+      includeOriginalVideo: insertListing.includeOriginalVideo ?? true,
+      robotsSupported: (insertListing.robotsSupported ?? []) as any,
+      tags: (insertListing.tags ?? []) as any,
+      skills: (insertListing.skills ?? []) as any,
+      thumbnailKey: insertListing.thumbnailKey ?? "Robot_cutting_onions_chef_7f1761b6",
+      datasetVersion: insertListing.datasetVersion ?? "v0.1.0",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.listings.set(id, listing);
+    return listing;
+  }
+
+  async updateListingById(id: number, updates: Partial<Listing>): Promise<Listing | undefined> {
+    const existing = this.listings.get(id);
+    if (!existing) return undefined;
+    const updated: Listing = { ...existing, ...updates, updatedAt: new Date() };
+    this.listings.set(id, updated);
+    return updated;
+  }
+
+  async getListingByPublicId(publicId: string): Promise<Listing | undefined> {
+    return Array.from(this.listings.values()).find((l) => l.publicId === publicId);
+  }
+
+  async getListingById(id: number): Promise<Listing | undefined> {
+    return this.listings.get(id);
+  }
+
+  async listListingsBySeller(sellerUserId: string): Promise<Listing[]> {
+    return Array.from(this.listings.values())
+      .filter((l) => l.sellerUserId === sellerUserId)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  }
+
+  async listPublishedListings(): Promise<Listing[]> {
+    return Array.from(this.listings.values())
+      .filter((l) => l.status === "published")
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  }
+
+  async createOrder(insertOrder: InsertOrder): Promise<Order> {
+    const id = this.currentOrderId++;
+    const now = new Date();
+    const order: Order = {
+      id,
+      orderId: insertOrder.orderId,
+      listingId: insertOrder.listingId,
+      buyerUserId: insertOrder.buyerUserId,
+      amountCents: insertOrder.amountCents,
+      currency: (insertOrder.currency ?? "USD") as any,
+      status: (insertOrder.status ?? "created") as any,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.orders.set(id, order);
+    return order;
+  }
+
+  async updateOrderById(id: number, updates: Partial<Order>): Promise<Order | undefined> {
+    const existing = this.orders.get(id);
+    if (!existing) return undefined;
+    const updated: Order = { ...existing, ...updates, updatedAt: new Date() };
+    this.orders.set(id, updated);
+    return updated;
+  }
+
+  async getOrderByOrderId(orderId: string): Promise<Order | undefined> {
+    return Array.from(this.orders.values()).find((o) => o.orderId === orderId);
+  }
+
+  async listOrdersBySeller(sellerUserId: string): Promise<Order[]> {
+    const sellerListings = new Set(
+      Array.from(this.listings.values())
+        .filter((l) => l.sellerUserId === sellerUserId)
+        .map((l) => l.id),
+    );
+    return Array.from(this.orders.values())
+      .filter((o) => sellerListings.has(o.listingId))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async listOrdersByBuyer(buyerUserId: string): Promise<Order[]> {
+    return Array.from(this.orders.values())
+      .filter((o) => o.buyerUserId === buyerUserId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async createEntitlement(insertEnt: InsertEntitlement): Promise<Entitlement> {
+    const id = this.currentEntitlementId++;
+    const now = new Date();
+    const ent: Entitlement = {
+      id,
+      entitlementId: insertEnt.entitlementId,
+      orderId: insertEnt.orderId,
+      buyerUserId: insertEnt.buyerUserId,
+      listingId: insertEnt.listingId,
+      bundleId: insertEnt.bundleId,
+      createdAt: now,
+    };
+    this.entitlements.set(id, ent);
+    return ent;
+  }
+
+  async listEntitlementsByBuyer(buyerUserId: string): Promise<Entitlement[]> {
+    return Array.from(this.entitlements.values())
+      .filter((e) => e.buyerUserId === buyerUserId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async getEntitlementByEntitlementId(entitlementId: string): Promise<Entitlement | undefined> {
+    return Array.from(this.entitlements.values()).find((e) => e.entitlementId === entitlementId);
   }
 
   async getVideo(id: number): Promise<Video | undefined> {
@@ -237,6 +496,12 @@ export class MemStorage implements IStorage {
 
   async getAllVideos(): Promise<Video[]> {
     return Array.from(this.videos.values());
+  }
+
+  async listVideosByOwner(ownerUserId: string): Promise<Video[]> {
+    return Array.from(this.videos.values())
+      .filter((v) => v.ownerUserId === ownerUserId)
+      .sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime());
   }
 
   async deleteVideo(id: number): Promise<void> {
@@ -256,6 +521,7 @@ export class MemStorage implements IStorage {
     const job: ProcessingJob = { 
       ...insertJob,
       id, 
+      ownerUserId: insertJob.ownerUserId ?? null,
       progress: normalizedProgress,
       status: normalizedStatus,
       parameters: normalizedParameters,
@@ -273,6 +539,12 @@ export class MemStorage implements IStorage {
 
   async getAllProcessingJobs(): Promise<ProcessingJob[]> {
     return Array.from(this.processingJobs.values());
+  }
+
+  async listJobsByOwner(ownerUserId: string): Promise<ProcessingJob[]> {
+    return Array.from(this.processingJobs.values())
+      .filter((j) => j.ownerUserId === ownerUserId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   async updateProcessingJob(id: number, updates: Partial<ProcessingJob>): Promise<ProcessingJob | undefined> {
@@ -464,6 +736,218 @@ export class DbStorage implements IStorage {
     return video;
   }
 
+  async createProcessingRun(insertRun: InsertProcessingRun): Promise<ProcessingRun> {
+    const db = getDb();
+    const [run] = await db
+      .insert(processingRuns)
+      .values({
+        ...insertRun,
+        status: insertRun.status ?? "completed",
+        qcTier: insertRun.qcTier ?? "Unverified",
+      })
+      .returning();
+    return run;
+  }
+
+  async getProcessingRun(id: number): Promise<ProcessingRun | undefined> {
+    const db = getDb();
+    const [run] = await db.select().from(processingRuns).where(eq(processingRuns.id, id)).limit(1);
+    return run;
+  }
+
+  async getProcessingRunByRunId(runId: string): Promise<ProcessingRun | undefined> {
+    const db = getDb();
+    const [run] = await db.select().from(processingRuns).where(eq(processingRuns.runId, runId)).limit(1);
+    return run;
+  }
+
+  async listProcessingRunsByOwner(ownerUserId: string): Promise<ProcessingRun[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(processingRuns)
+      .where(eq(processingRuns.ownerUserId, ownerUserId))
+      .orderBy(desc(processingRuns.createdAt));
+  }
+
+  async createBundle(insertBundle: InsertBundle): Promise<Bundle> {
+    const db = getDb();
+    const normalized: InsertBundle = {
+      ...insertBundle,
+      totalBytes: insertBundle.totalBytes ?? 0,
+    };
+    const [bundle] = await db.insert(bundles).values(normalized).returning();
+    return bundle;
+  }
+
+  async getBundle(id: number): Promise<Bundle | undefined> {
+    const db = getDb();
+    const [bundleRow] = await db.select().from(bundles).where(eq(bundles.id, id)).limit(1);
+    return bundleRow;
+  }
+
+  async getBundleByRunId(runDbId: number): Promise<Bundle | undefined> {
+    const db = getDb();
+    const [bundleRow] = await db.select().from(bundles).where(eq(bundles.runId, runDbId)).limit(1);
+    return bundleRow;
+  }
+
+  async updateBundleById(id: number, updates: Partial<Bundle>): Promise<Bundle | undefined> {
+    const db = getDb();
+    const [bundleRow] = await db
+      .update(bundles)
+      .set({
+        ...updates,
+        ...(updates.totalBytes === undefined ? {} : { totalBytes: updates.totalBytes ?? 0 }),
+      })
+      .where(eq(bundles.id, id))
+      .returning();
+    return bundleRow;
+  }
+
+  async createListing(insertListing: InsertListing): Promise<Listing> {
+    const db = getDb();
+    const [listing] = await db
+      .insert(listings)
+      .values({
+        ...insertListing,
+        kind: insertListing.kind ?? "dataset",
+        status: insertListing.status ?? "draft",
+        priceCents: insertListing.priceCents ?? 0,
+        currency: insertListing.currency ?? "USD",
+        qcTier: insertListing.qcTier ?? "Unverified",
+        includeOriginalVideo: insertListing.includeOriginalVideo ?? true,
+        robotsSupported: insertListing.robotsSupported ?? [],
+        tags: insertListing.tags ?? [],
+        skills: insertListing.skills ?? [],
+        thumbnailKey: insertListing.thumbnailKey ?? "Robot_cutting_onions_chef_7f1761b6",
+        datasetVersion: insertListing.datasetVersion ?? "v0.1.0",
+        // updatedAt is DB-managed default; on update we set it explicitly.
+      })
+      .returning();
+    return listing;
+  }
+
+  async updateListingById(id: number, updates: Partial<Listing>): Promise<Listing | undefined> {
+    const db = getDb();
+    const normalizedUpdates: Partial<Listing> = {
+      ...updates,
+      ...(updates.robotsSupported === undefined ? {} : { robotsSupported: updates.robotsSupported ?? [] }),
+      ...(updates.tags === undefined ? {} : { tags: updates.tags ?? [] }),
+      ...(updates.skills === undefined ? {} : { skills: updates.skills ?? [] }),
+      ...(updates.includeOriginalVideo === undefined
+        ? {}
+        : { includeOriginalVideo: updates.includeOriginalVideo ?? true }),
+      updatedAt: new Date(),
+    };
+    const [listing] = await db.update(listings).set(normalizedUpdates).where(eq(listings.id, id)).returning();
+    return listing;
+  }
+
+  async getListingByPublicId(publicId: string): Promise<Listing | undefined> {
+    const db = getDb();
+    const [listing] = await db.select().from(listings).where(eq(listings.publicId, publicId)).limit(1);
+    return listing;
+  }
+
+  async getListingById(id: number): Promise<Listing | undefined> {
+    const db = getDb();
+    const [listing] = await db.select().from(listings).where(eq(listings.id, id)).limit(1);
+    return listing;
+  }
+
+  async listListingsBySeller(sellerUserId: string): Promise<Listing[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(listings)
+      .where(eq(listings.sellerUserId, sellerUserId))
+      .orderBy(desc(listings.updatedAt));
+  }
+
+  async listPublishedListings(): Promise<Listing[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(listings)
+      .where(eq(listings.status, "published"))
+      .orderBy(desc(listings.updatedAt));
+  }
+
+  async createOrder(insertOrder: InsertOrder): Promise<Order> {
+    const db = getDb();
+    const [order] = await db
+      .insert(orders)
+      .values({
+        ...insertOrder,
+        currency: insertOrder.currency ?? "USD",
+        status: insertOrder.status ?? "created",
+      })
+      .returning();
+    return order;
+  }
+
+  async updateOrderById(id: number, updates: Partial<Order>): Promise<Order | undefined> {
+    const db = getDb();
+    const normalized: Partial<Order> = {
+      ...updates,
+      updatedAt: new Date(),
+    };
+    const [order] = await db.update(orders).set(normalized).where(eq(orders.id, id)).returning();
+    return order;
+  }
+
+  async getOrderByOrderId(orderId: string): Promise<Order | undefined> {
+    const db = getDb();
+    const [order] = await db.select().from(orders).where(eq(orders.orderId, orderId)).limit(1);
+    return order;
+  }
+
+  async listOrdersBySeller(sellerUserId: string): Promise<Order[]> {
+    const db = getDb();
+    const sellerListingRows = await db
+      .select({ id: listings.id })
+      .from(listings)
+      .where(eq(listings.sellerUserId, sellerUserId));
+    const listingIds = sellerListingRows.map((r) => r.id);
+    if (!listingIds.length) return [];
+    return db
+      .select()
+      .from(orders)
+      .where(inArray(orders.listingId, listingIds))
+      .orderBy(desc(orders.createdAt));
+  }
+
+  async listOrdersByBuyer(buyerUserId: string): Promise<Order[]> {
+    const db = getDb();
+    return db.select().from(orders).where(eq(orders.buyerUserId, buyerUserId)).orderBy(desc(orders.createdAt));
+  }
+
+  async createEntitlement(insertEnt: InsertEntitlement): Promise<Entitlement> {
+    const db = getDb();
+    const [ent] = await db.insert(entitlements).values(insertEnt).returning();
+    return ent;
+  }
+
+  async listEntitlementsByBuyer(buyerUserId: string): Promise<Entitlement[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(entitlements)
+      .where(eq(entitlements.buyerUserId, buyerUserId))
+      .orderBy(desc(entitlements.createdAt));
+  }
+
+  async getEntitlementByEntitlementId(entitlementId: string): Promise<Entitlement | undefined> {
+    const db = getDb();
+    const [ent] = await db
+      .select()
+      .from(entitlements)
+      .where(eq(entitlements.entitlementId, entitlementId))
+      .limit(1);
+    return ent;
+  }
+
   async getVideo(id: number): Promise<Video | undefined> {
     const db = getDb();
     const [video] = await db.select().from(videos).where(eq(videos.id, id)).limit(1);
@@ -473,6 +957,15 @@ export class DbStorage implements IStorage {
   async getAllVideos(): Promise<Video[]> {
     const db = getDb();
     return db.select().from(videos).orderBy(desc(videos.uploadedAt));
+  }
+
+  async listVideosByOwner(ownerUserId: string): Promise<Video[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(videos)
+      .where(eq(videos.ownerUserId, ownerUserId))
+      .orderBy(desc(videos.uploadedAt));
   }
 
   async deleteVideo(id: number): Promise<void> {
@@ -508,6 +1001,15 @@ export class DbStorage implements IStorage {
   async getAllProcessingJobs(): Promise<ProcessingJob[]> {
     const db = getDb();
     return db.select().from(processingJobs).orderBy(desc(processingJobs.createdAt));
+  }
+
+  async listJobsByOwner(ownerUserId: string): Promise<ProcessingJob[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(processingJobs)
+      .where(eq(processingJobs.ownerUserId, ownerUserId))
+      .orderBy(desc(processingJobs.createdAt));
   }
 
   async updateProcessingJob(

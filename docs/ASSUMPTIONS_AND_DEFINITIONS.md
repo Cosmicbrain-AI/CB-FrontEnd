@@ -1,7 +1,7 @@
 # Assumptions & definitions (Phase I reference)
 
 This document is the single source of truth for **what words mean** in this repo.
-It mirrors the style of `../mujoco_test/docs/ASSUMPTIONS_AND_DEFINITIONS.md`.
+It mirrors the style of our internal Phase I definition docs.
 
 Scope: Phase I investor MVP (supplier-to-sale loop) and the platform foundations
 required to ship it.
@@ -20,12 +20,10 @@ We have three roles:
 
 Sellers must be admin-verified.
 
-`sellerStatus` lifecycle:
+`sellerStatus` lifecycle (current implementation):
 
-- `none`: default (normal buyer account)
-- `waitlisted`: user applied to sell
+- `unapproved`: default (normal buyer account)
 - `approved`: can upload/publish
-- `rejected`: cannot sell
 - `suspended`: previously approved seller is blocked
 
 Gating rule:
@@ -47,7 +45,7 @@ An uploaded raw media file (typically video-first).
 
 Fields (conceptual):
 - owner (seller)
-- file location (local disk or GCS)
+- file location (local disk today; object storage later)
 - metadata (size, mime, duration, fps, etc.)
 
 ### ProcessingRun
@@ -58,7 +56,7 @@ artifact folder and a bundle.
 
 Properties:
 - status/progress/stage
-- run root URI (filesystem path or GCS prefix)
+- run root URI (filesystem path today; object prefix later)
 - links to outputs (bundle + QC summary)
 
 ### Bundle
@@ -112,7 +110,11 @@ The normative contract is defined in `docs/ARTIFACT_CONTRACT.md`.
 We separate:
 
 1) **Metadata / control plane** → Postgres (Drizzle ORM)
-2) **Large blobs** (GB scale) → GCS (or local disk for dev)
+2) **Large blobs** (GB scale) → object storage (or local disk for dev)
+
+Current implementation note:
+- Blobs are stored on local disk under `uploads/` and `runs/`.
+- Object storage (S3-compatible) is the next planned step.
 
 Access principles:
 - Buyers never receive bucket credentials.
@@ -138,4 +140,3 @@ Authentication is **self-hosted** via SuperTokens.
 - SuperTokens handles user identity + session tokens.
 - Our DB handles marketplace authorization (roles/sellerStatus) and business state.
 - Agentic access is planned via scoped Personal Access Tokens (PATs).
-

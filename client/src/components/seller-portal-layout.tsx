@@ -12,6 +12,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
+import { SellerPipelineProgress } from "@/components/seller-pipeline-progress";
 import {
   Sidebar,
   SidebarContent,
@@ -49,9 +50,9 @@ export function SellerPortalLayout({
   const nav: NavItem[] = useMemo(
     () => [
       { href: "/seller/dashboard", label: "Dashboard", icon: LayoutDashboard },
-      { href: "/seller/listings", label: "Listings", icon: Package, badge: "stub" },
-      { href: "/seller/orders", label: "Orders", icon: ListOrdered, badge: "stub" },
-      { href: "/seller/bundles", label: "Bundles", icon: Boxes, badge: "stub" },
+      { href: "/seller/listings", label: "Listings", icon: Package },
+      { href: "/seller/orders", label: "Orders", icon: ListOrdered },
+      { href: "/seller/bundles", label: "Asset Library", icon: Boxes },
       { href: "/seller/analytics", label: "Analytics", icon: BarChart3, badge: "stub" },
       { href: "/seller/payouts", label: "Payouts", icon: CreditCard, badge: "stub" },
     ],
@@ -129,6 +130,7 @@ export function SellerPortalLayout({
               </div>
               <div className="flex items-center gap-3">
                 <DevAuthSwitcher />
+                <SellerPipelineProgress />
                 <Link href="/seller/settings" className="text-sm text-muted-foreground hover:underline">
                   <span className="inline-flex items-center gap-1">
                     <Settings className="h-4 w-4" /> Settings

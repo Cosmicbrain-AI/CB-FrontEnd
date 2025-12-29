@@ -4,7 +4,7 @@ This repo is primarily a Node/React application, but it also contains a Python b
 in `backend/` (FastAPI Gemini service) and we expect future pipeline workers to
 include Python components.
 
-This document establishes the **venv-first** standard (mirroring `../mujoco_test`).
+This document establishes the **venv-first** standard.
 
 ---
 
@@ -59,4 +59,3 @@ As we add video→pose→robot processing workers, we will:
 Any PR that changes Python code must include:
 - commands run (e.g. `uv sync`, `uv run ...`)
 - version info (`python --version`, `uv --version` if relevant)
-

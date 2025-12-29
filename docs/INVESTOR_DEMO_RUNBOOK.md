@@ -95,11 +95,9 @@ Expected outcome:
 
 1) Buyer signs up / signs in.
 2) Buyer opens Marketplace listing.
-3) Buyer clicks “Buy”.
-4) Buyer is routed to mock checkout.
-5) Buyer clicks “Pay”.
-6) Buyer visits Purchases page.
-7) Buyer downloads `bundle.zip`.
+3) Buyer clicks “Buy & Download”.
+   - In Phase I this performs: start checkout → mock pay → request signed download → redirect.
+4) Buyer can also visit Purchases page and download later.
 
 Expected outcome:
 - Entitlement minted.
@@ -112,7 +110,7 @@ Expected outcome:
 These pages are fully clickable (mock data):
 
 - Buyer marketplace: `/marketplace`
-- Listing detail: `/marketplace/listing/ds_001`
+- Listing detail: `/marketplace/listing/<listingId>`
   - Preview tab: robot selector + episode preview (stub player)
   - Bundle browser tab: file manifest / artifacts (stub)
   - Analytics tab: listing funnel time-series (stub)
@@ -127,7 +125,7 @@ These pages exist now to make the seller experience feel “real” while we ite
 - `/seller/listings`
 - `/seller/listings/new`
 - `/seller/orders`
-- `/seller/bundles`
+- `/seller/bundles` (asset library)
 - `/seller/analytics`
 - `/seller/payouts`
 

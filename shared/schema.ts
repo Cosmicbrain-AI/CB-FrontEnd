@@ -68,6 +68,7 @@ export const insertSellerApplicationSchema = createInsertSchema(sellerApplicatio
 
 export const videos = pgTable("videos", {
   id: serial("id").primaryKey(),
+  ownerUserId: text("owner_user_id"),
   filename: text("filename").notNull(),
   originalName: text("original_name").notNull(),
   size: integer("size").notNull(),
@@ -78,6 +79,7 @@ export const videos = pgTable("videos", {
 
 export const processingJobs = pgTable("processing_jobs", {
   id: serial("id").primaryKey(),
+  ownerUserId: text("owner_user_id"),
   videoId: integer("video_id").references(() => videos.id).notNull(),
   type: text("type").notNull(), // 'synthetic' or 'vla'
   status: text("status").notNull().default("pending"), // 'pending', 'processing', 'completed', 'failed'
@@ -86,6 +88,76 @@ export const processingJobs = pgTable("processing_jobs", {
   result: jsonb("result"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// A ProcessingRun is the marketplace-facing unit of work.
+// For MVP, it is created when a processing job completes.
+export const processingRuns = pgTable("processing_runs", {
+  id: serial("id").primaryKey(),
+  runId: text("run_id").notNull().unique(),
+  ownerUserId: text("owner_user_id").notNull(),
+  sourceVideoId: integer("source_video_id").references(() => videos.id).notNull(),
+  status: text("status").notNull().default("completed"), // completed | failed
+  qcTier: text("qc_tier").notNull().default("Unverified"), // Unverified | Validated
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const bundles = pgTable("bundles", {
+  id: serial("id").primaryKey(),
+  runId: integer("run_id").references(() => processingRuns.id).notNull(),
+  version: text("version").notNull(),
+  manifest: jsonb("manifest").notNull(),
+  bundlePath: text("bundle_path").notNull(),
+  totalBytes: integer("total_bytes").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const listings = pgTable("listings", {
+  id: serial("id").primaryKey(),
+  publicId: text("public_id").notNull().unique(), // e.g. ds_001
+  sellerUserId: text("seller_user_id").notNull(),
+  bundleId: integer("bundle_id").references(() => bundles.id).notNull(),
+  kind: text("kind").notNull().default("dataset"), // dataset | model
+  status: text("status").notNull().default("draft"), // draft | published | unlisted
+  title: text("title").notNull(),
+  subtitle: text("subtitle").notNull(),
+  description: text("description").notNull(),
+  priceCents: integer("price_cents").notNull().default(0),
+  currency: text("currency").notNull().default("USD"),
+  qcTier: text("qc_tier").notNull().default("Unverified"),
+  // Seller-controlled policy: include raw supplier video inside the sellable bundle.
+  // For privacy/licensing, some sellers may choose to exclude raw inputs.
+  includeOriginalVideo: boolean("include_original_video").notNull().default(true),
+  robotsSupported: jsonb("robots_supported").notNull().default([]),
+  tags: jsonb("tags").notNull().default([]),
+  skills: jsonb("skills").notNull().default([]),
+  thumbnailKey: text("thumbnail_key").notNull().default("Robot_cutting_onions_chef_7f1761b6"),
+  datasetVersion: text("dataset_version").notNull().default("v0.1.0"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const orders = pgTable("orders", {
+  id: serial("id").primaryKey(),
+  orderId: text("order_id").notNull().unique(), // ord_...
+  listingId: integer("listing_id").references(() => listings.id).notNull(),
+  buyerUserId: text("buyer_user_id").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull().default("USD"),
+  status: text("status").notNull().default("created"), // created | paid | canceled
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const entitlements = pgTable("entitlements", {
+  id: serial("id").primaryKey(),
+  entitlementId: text("entitlement_id").notNull().unique(), // ent_...
+  orderId: integer("order_id").references(() => orders.id).notNull(),
+  buyerUserId: text("buyer_user_id").notNull(),
+  listingId: integer("listing_id").references(() => listings.id).notNull(),
+  bundleId: integer("bundle_id").references(() => bundles.id).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const syntheticVariations = pgTable("synthetic_variations", {
@@ -129,6 +201,34 @@ export const insertProcessingJobSchema = createInsertSchema(processingJobs).omit
   updatedAt: true,
 });
 
+export const insertProcessingRunSchema = createInsertSchema(processingRuns).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertBundleSchema = createInsertSchema(bundles).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertListingSchema = createInsertSchema(listings).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertOrderSchema = createInsertSchema(orders).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertEntitlementSchema = createInsertSchema(entitlements).omit({
+  id: true,
+  createdAt: true,
+});
+
 export const insertSyntheticVariationSchema = createInsertSchema(syntheticVariations).omit({
   id: true,
   createdAt: true,
@@ -156,3 +256,18 @@ export type SyntheticVariation = typeof syntheticVariations.$inferSelect;
 export type InsertSyntheticVariation = z.infer<typeof insertSyntheticVariationSchema>;
 export type VlaOutput = typeof vlaOutputs.$inferSelect;
 export type InsertVlaOutput = z.infer<typeof insertVlaOutputSchema>;
+
+export type ProcessingRun = typeof processingRuns.$inferSelect;
+export type InsertProcessingRun = z.infer<typeof insertProcessingRunSchema>;
+
+export type Bundle = typeof bundles.$inferSelect;
+export type InsertBundle = z.infer<typeof insertBundleSchema>;
+
+export type Listing = typeof listings.$inferSelect;
+export type InsertListing = z.infer<typeof insertListingSchema>;
+
+export type Order = typeof orders.$inferSelect;
+export type InsertOrder = z.infer<typeof insertOrderSchema>;
+
+export type Entitlement = typeof entitlements.$inferSelect;
+export type InsertEntitlement = z.infer<typeof insertEntitlementSchema>;

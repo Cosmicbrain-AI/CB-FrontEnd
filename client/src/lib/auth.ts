@@ -1,3 +1,5 @@
+import { getDevAuthHeaders } from "./devAuth";
+
 export type AuthMe = {
   userId: string;
   role: "buyer" | "seller" | "admin";
@@ -6,7 +8,7 @@ export type AuthMe = {
 };
 
 export async function fetchAuthMe(): Promise<AuthMe | null> {
-  const res = await fetch("/api/auth/me", { credentials: "include" });
+  const res = await fetch("/api/auth/me", { credentials: "include", headers: getDevAuthHeaders() });
   if (res.status === 401) return null;
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;
@@ -14,4 +16,3 @@ export async function fetchAuthMe(): Promise<AuthMe | null> {
   }
   return (await res.json()) as AuthMe;
 }
-

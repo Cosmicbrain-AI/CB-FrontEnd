@@ -3,7 +3,7 @@
 This is the authoritative, sequential roadmap for building **Phase I** (investor MVP)
 from the current codebase.
 
-It mirrors the `../mujoco_test/docs/PR_ROADMAP_NEXT_10.md` structure:
+It mirrors the PR-by-PR structure we use across our internal projects:
 - Each PR is **small**, mergeable, and testable.
 - We follow the **sequential PR rule**: PR N+1 is branched from `staging` after PR N is merged.
 - `staging` is always green.
@@ -17,8 +17,8 @@ It mirrors the `../mujoco_test/docs/PR_ROADMAP_NEXT_10.md` structure:
 > buyer purchases (mock checkout) → entitlement minted → buyer downloads bundle.
 
 **Key platform decisions already locked in:**
-- Storage: **GCS** for GB-scale files; local disk as dev backend behind an interface.
-- Auth: **SuperTokens (self-hosted)** for end-user auth; **GCP IAM** only for backend-to-GCS.
+- Storage: object storage (S3/GCS compatible) for GB-scale files; local disk for dev behind an interface.
+- Auth: **SuperTokens (self-hosted)** for end-user auth.
 - Payments: **MockPaymentProvider first** (Stripe deferred until keys are provided).
 - Pipeline: filesystem/object-store **artifact contract** (video2robot-style stage outputs).
 
@@ -32,7 +32,7 @@ It mirrors the `../mujoco_test/docs/PR_ROADMAP_NEXT_10.md` structure:
 
 ## PR 0001: Developer standards + docs pack (this PR)
 
-Goal: make this repo “future-dev ready” with the same discipline as `mujoco_test`.
+Goal: make this repo “future-dev ready” with strong engineering discipline.
 
 Deliverables:
 - `docs/DEVELOPMENT_WORKFLOW.md`
@@ -42,7 +42,7 @@ Deliverables:
 - `docs/LOCAL_DEV_SETUP.md`
 - `docs/ARTIFACT_CONTRACT.md`
 - `docs/AUTH_SUPERTOKENS.md`
-- `docs/STORAGE_GCS.md`
+- `docs/STORAGE.md`
 - `docs/INVESTOR_DEMO_RUNBOOK.md`
 - `.github/pull_request_template.md`
 - `docs/PR_ROADMAP_NEXT_20.md` (this file)
@@ -354,7 +354,7 @@ Deliverables:
 
 ---
 
-## PR 0020: Download delivery (local + GCS-ready)
+## PR 0020: Download delivery (local + object-storage-ready)
 
 Goal: entitlement-gated downloads with signed URL approach.
 
@@ -366,13 +366,13 @@ Deliverables:
 
 ---
 
-## PR 0021: GCS BlobStore implementation + resumable upload (hosted path)
+## PR 0021: BlobStore implementation + resumable upload (hosted path)
 
 Goal: make large uploads production-grade.
 
 Deliverables:
-- `GcsBlobStore` using service account / workload identity
-- Resumable upload session endpoint (direct-to-GCS)
+- Object storage BlobStore implementation (S3/GCS compatible)
+- Resumable/multipart upload session endpoint (direct-to-object-storage)
 - Presigned download URL endpoint (optional)
 
 ---

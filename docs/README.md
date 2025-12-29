@@ -23,7 +23,7 @@ If you are new to the repo, start here:
 
 6) **Auth + Storage**
    - `AUTH_SUPERTOKENS.md`
-   - `STORAGE_GCS.md`
+   - `STORAGE.md`
 
 7) **Local setup + investor demo**
    - `LOCAL_DEV_SETUP.md`

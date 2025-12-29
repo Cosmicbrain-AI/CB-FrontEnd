@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useRoute } from "wouter";
+import { useMutation } from "@tanstack/react-query";
 
 import type { BundleManifest, DatasetListing, ListingAnalytics } from "@shared/marketplace";
 import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
@@ -24,6 +26,8 @@ import {
   type MarketplaceListingResponse,
   usdFromCents,
 } from "@/lib/marketplaceApi";
+import { getSignedDownload, payOrder, startCheckout } from "@/lib/buyerApi";
+import { queryClient } from "@/lib/queryClient";
 
 export default function ListingDetailPage() {
   const [match, params] = useRoute("/marketplace/listing/:listingId");
@@ -70,6 +74,33 @@ export default function ListingDetailPage() {
   const robots = episodesResp?.robots ?? [];
   const analytics = analyticsResp?.analytics ?? null;
 
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
+  const selectedEpisode =
+    (selectedEpisodeId ? episodes.find((e) => e.id === selectedEpisodeId) : null) ?? episodes[0] ?? null;
+
+  const checkoutMutation = useMutation({
+    mutationFn: async () => {
+      if (!listingId) throw new Error("Missing listing id");
+      return await startCheckout(listingId);
+    },
+  });
+
+  const payMutation = useMutation({
+    mutationFn: async (orderId: string) => {
+      return await payOrder(orderId);
+    },
+  });
+
+  const downloadMutation = useMutation({
+    mutationFn: async (entitlementId: string) => {
+      const { url } = await getSignedDownload(entitlementId);
+      return url;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/marketplace/listings"] });
+    },
+  });
+
   return (
     <div className="relative min-h-screen overflow-hidden p-6">
       <div className="absolute inset-0 gradient-mesh opacity-25" />
@@ -96,9 +127,22 @@ export default function ListingDetailPage() {
                 <Badge variant="outline">{listing.datasetVersion}</Badge>
               </div>
               <div className="mt-2 flex justify-end gap-2">
-                <Button disabled>Buy (stub)</Button>
-                <Button variant="outline" disabled>
-                  Download (stub)
+                <Button
+                  onClick={async () => {
+                    const { order } = await checkoutMutation.mutateAsync();
+                    const paid = await payMutation.mutateAsync(order.orderId);
+                    const url = await downloadMutation.mutateAsync(paid.entitlement.entitlementId);
+                    window.location.href = url;
+                  }}
+                  disabled={checkoutMutation.isPending || payMutation.isPending || downloadMutation.isPending}
+                >
+                  {checkoutMutation.isPending
+                    ? "Starting checkout…"
+                    : payMutation.isPending
+                      ? "Paying…"
+                      : downloadMutation.isPending
+                        ? "Preparing download…"
+                        : "Buy & Download"}
                 </Button>
               </div>
             </div>
@@ -136,9 +180,9 @@ export default function ListingDetailPage() {
               </Card>
             ) : null}
 
-            {episodes.length ? (
+            {selectedEpisode ? (
               <div className="glass rounded-lg border border-purple-500/20 p-1">
-                <DatasetPreviewPlayer listingId={listingId} robots={robots} episode={episodes[0]} />
+                <DatasetPreviewPlayer listingId={listingId} robots={robots} episode={selectedEpisode} />
               </div>
             ) : (
               <Card className="glass border-purple-500/20">
@@ -150,34 +194,47 @@ export default function ListingDetailPage() {
 
             <Card className="glass border-purple-500/20">
               <CardHeader>
-                <CardTitle>Episodes</CardTitle>
+                <CardTitle className="flex items-center justify-between">
+                  <span>Episodes in this bundle</span>
+                  <Badge variant="outline">{episodes.length}</Badge>
+                </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                  {episodes.slice(0, 9).map((e) => (
-                    <div key={e.id} className="rounded-lg border p-3">
-                      <div className="flex items-center justify-between">
-                        <div className="font-medium">Episode {e.index}</div>
-                        <Badge variant="outline">{e.scene}</Badge>
+                {episodes.length === 0 ? (
+                  <div className="text-sm text-muted-foreground">
+                    This bundle does not publish any episode index yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    {episodes.map((e) => (
+                      <div key={e.id} className="rounded-lg border p-3">
+                        <div className="flex items-center justify-between">
+                          <div className="font-medium">Episode {e.index}</div>
+                          <Badge variant="outline">{e.scene}</Badge>
+                        </div>
+                        <div className="mt-1 text-sm text-muted-foreground">
+                          {e.durationSec}s • {e.frames} frames • {e.fps} fps
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {e.skillTags.slice(0, 4).map((t) => (
+                            <Badge key={t} variant="secondary">
+                              {t}
+                            </Badge>
+                          ))}
+                        </div>
+                        <div className="mt-3 flex justify-end">
+                          <Button
+                            size="sm"
+                            variant={selectedEpisodeId === e.id ? "secondary" : "outline"}
+                            onClick={() => setSelectedEpisodeId(e.id)}
+                          >
+                            Preview
+                          </Button>
+                        </div>
                       </div>
-                      <div className="mt-1 text-sm text-muted-foreground">
-                        {e.durationSec}s • {e.frames} frames
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {e.skillTags.slice(0, 4).map((t) => (
-                          <Badge key={t} variant="secondary">
-                            {t}
-                          </Badge>
-                        ))}
-                      </div>
-                      <div className="mt-3 flex justify-end">
-                        <Button size="sm" variant="outline" disabled>
-                          Open
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

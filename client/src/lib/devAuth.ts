@@ -49,3 +49,19 @@ export function getDevAuthHeaders(): Record<string, string> {
   headers["X-Test-User-Role"] = role;
   return headers;
 }
+
+export function withDevAuthQuery(url: string): string {
+  if (!isDevAuthEnabled()) return url;
+  const { userId, role } = getDevAuthState();
+  try {
+    const u = new URL(url, window.location.origin);
+    // Use query params so <video>/<img> tags can authenticate in DEV_AUTH_BYPASS mode.
+    u.searchParams.set("devUserId", userId);
+    u.searchParams.set("devRole", role);
+    return u.pathname + u.search;
+  } catch {
+    // Fallback: naive append.
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}devUserId=${encodeURIComponent(userId)}&devRole=${encodeURIComponent(role)}`;
+  }
+}

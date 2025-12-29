@@ -29,9 +29,11 @@ We use this contract to ensure:
 This contract is backend-agnostic:
 
 - Local dev: `runs/<runId>/...` on local filesystem.
-- Hosted: `gs://<bucket>/runs/<runId>/...` on Google Cloud Storage.
+- Hosted: object storage under a prefix like `runs/<runId>/...`.
 
-Implementation uses a `BlobStore` interface.
+Current implementation note:
+- This repo currently writes artifacts to the local filesystem.
+- A blob storage interface (S3-compatible) is planned; the on-disk layout remains the canonical key layout.
 
 ---
 
@@ -65,6 +67,8 @@ runs/<runId>/
     summary.json
   preview/
     replay.mp4
+  dataset/
+    episodes.json
   bundle/
     manifest.json
     checksums.txt
@@ -91,6 +95,7 @@ This table mirrors video2robot’s “File → Producer → Purpose” pattern.
 | `robot/<robotName>/*` | IK/robot | Robot joint trajectories + diagnostics |
 | `qc/*` | Validation/QC | QC report and publish tier summary |
 | `preview/*` | Replay | Buyer preview media (Phase II+) |
+| `dataset/episodes.json` | Episode index | What episodes are included in this run/bundle |
 | `bundle/*` | Bundler | Marketplace payload (zip + manifest) |
 
 ---
@@ -143,4 +148,3 @@ Every `manifest.json` must include:
 - QC tier summary
 
 `checksums.txt` should include SHA256 of all files in the bundle.
-

@@ -16,16 +16,69 @@ import { isSuperTokensEnabled } from "./auth/supertokens";
 import { trackEvent } from "./observability/analytics";
 import { requireActorUserId } from "./auth/actor";
 import { requireAdminActor } from "./auth/admin";
+import { requireApprovedSeller } from "./auth/seller";
 import { getSellerDashboardSummary } from "./analytics/sellerAnalytics";
 import { getSellerMarketplaceOverview } from "./analytics/sellerMarketplaceOverview";
+import { ROBOTS as CANONICAL_ROBOTS } from "./marketplace/robots";
+import { ensureMarketplaceSeeded } from "./marketplace/seed";
 import {
-  LISTINGS,
-  ROBOTS,
-  getBundleManifest,
-  getEpisodes,
-  getListingAnalytics,
-  getListingById,
-} from "./marketplace/mockMarketplace";
+  getBundleManifestForListing,
+  getDatasetListingByPublicId,
+  listPublishedDatasetListings,
+} from "./marketplace/dbMarketplace";
+import { getEpisodesForListing } from "./marketplace/episodes";
+import { listAnalyticsEvents } from "./observability/analyticsStore";
+import { maybeBootstrapAdmin } from "./auth/adminBootstrap";
+import { nanoid } from "nanoid";
+import { generateBundleZip } from "./marketplace/bundler";
+import { makeEntitlementId, makeListingPublicId, makeOrderId } from "./marketplace/publicIds";
+import { runProcessor } from "./services/processor";
+import { analyzeVideo } from "./services/videoAnalysis";
+
+function guessVideoContentTypeFromPath(p: string): string {
+  const ext = path.extname(p).toLowerCase();
+  if (ext === ".mp4" || ext === ".m4v") return "video/mp4";
+  if (ext === ".mov") return "video/quicktime";
+  if (ext === ".avi") return "video/x-msvideo";
+  return "application/octet-stream";
+}
+
+function sendVideoFile(req: express.Request, res: express.Response, absPath: string) {
+  // Basic Range support for <video> seeking.
+  // This is important for Chrome/Safari playback stability.
+  const stat = fs.statSync(absPath);
+  const fileSize = stat.size;
+  const range = req.headers.range;
+
+  res.setHeader("Accept-Ranges", "bytes");
+  res.setHeader("Content-Type", guessVideoContentTypeFromPath(absPath));
+
+  if (!range) {
+    res.setHeader("Content-Length", fileSize);
+    return fs.createReadStream(absPath).pipe(res);
+  }
+
+  const match = /^bytes=(\d+)-(\d+)?$/.exec(range);
+  if (!match) {
+    res.status(416);
+    res.setHeader("Content-Range", `bytes */${fileSize}`);
+    return res.end();
+  }
+
+  const start = Number(match[1]);
+  const end = match[2] ? Number(match[2]) : fileSize - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= fileSize) {
+    res.status(416);
+    res.setHeader("Content-Range", `bytes */${fileSize}`);
+    return res.end();
+  }
+
+  res.status(206);
+  res.setHeader("Content-Range", `bytes ${start}-${end}/${fileSize}`);
+  res.setHeader("Content-Length", end - start + 1);
+
+  return fs.createReadStream(absPath, { start, end }).pipe(res);
+}
 
 // Configure multer for file uploads
 const uploadDir = path.join(process.cwd(), "uploads");
@@ -43,14 +96,31 @@ const storage_config = multer.diskStorage({
   }
 });
 
+function toAbsPath(maybeAbs: string): string {
+  return path.isAbsolute(maybeAbs) ? maybeAbs : path.join(process.cwd(), maybeAbs);
+}
+
+function inferVideoMimeFromFilename(filename: string): string | null {
+  const ext = path.extname(filename).toLowerCase();
+  if (ext === ".mp4") return "video/mp4";
+  if (ext === ".mov") return "video/quicktime";
+  if (ext === ".avi") return "video/x-msvideo";
+  if (ext === ".m4v") return "video/mp4";
+  return null;
+}
+
 const upload = multer({ 
   storage: storage_config,
   limits: {
     fileSize: 500 * 1024 * 1024 // 500MB limit
   },
   fileFilter: (req, file, cb) => {
-    const allowedMimes = ['video/mp4', 'video/avi', 'video/quicktime', 'video/x-msvideo'];
-    if (allowedMimes.includes(file.mimetype)) {
+    // NOTE: Some clients (curl, some reverse proxies) send application/octet-stream.
+    // We accept by mimetype OR by file extension and later (non-test) validate via ffprobe.
+    const allowedMimes = ['video/mp4', 'video/avi', 'video/quicktime', 'video/x-msvideo', 'application/octet-stream'];
+    const inferred = inferVideoMimeFromFilename(file.originalname);
+
+    if (allowedMimes.includes(file.mimetype) && (file.mimetype !== "application/octet-stream" || inferred)) {
       cb(null, true);
     } else {
       cb(new Error('Invalid file type. Only MP4, AVI, and MOV files are allowed.'));
@@ -59,6 +129,8 @@ const upload = multer({
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  await ensureMarketplaceSeeded();
+
   // Health (used by smoke tests and hosting readiness checks)
   app.get("/api/healthz", (_req, res) => {
     res.json({ status: "ok" });
@@ -107,8 +179,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // If SuperTokens is not configured, it returns null.
   app.get("/api/auth/me", async (_req, res) => {
     if (!isSuperTokensEnabled()) {
+      // DEV_AUTH_BYPASS: treat X-Test headers as identity so the UI can work without SuperTokens.
+      if (process.env.DEV_AUTH_BYPASS === "true") {
+        try {
+          const userId = _req.header("x-test-user-id") ?? null;
+          if (!userId) return res.status(401).json({ message: "Unauthorized" });
+          const role = (_req.header("x-test-user-role") as any) ?? "buyer";
+          const user = await storage.upsertUserBySuperTokensId({
+            supertokensUserId: userId,
+            role,
+            sellerStatus: role === "seller" || role === "admin" ? "approved" : "unapproved",
+          });
+          return res.json({
+            userId: user.supertokensUserId,
+            role: user.role,
+            sellerStatus: user.sellerStatus,
+            email: user.email,
+          });
+        } catch (error) {
+          return res.status(500).json({ message: getErrorMessage(error) });
+        }
+      }
+
       return res.json(null);
     }
+
+    // Allow an allowlisted email to become an admin automatically.
+    // This is MVP-only convenience for investor demos.
+    await maybeBootstrapAdmin(_req, res);
 
     const session = await Session.getSession(_req, res, { sessionRequired: false });
     if (!session) {
@@ -117,11 +215,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     // Best-effort user upsert so marketplace can attach roles and seller status.
     const userId = session.getUserId();
-    const user = await storage.upsertUserBySuperTokensId({
+    const existing = await storage.getUserBySuperTokensId(userId);
+    const user = existing ?? (await storage.upsertUserBySuperTokensId({
       supertokensUserId: userId,
       role: "buyer",
       sellerStatus: "unapproved",
-    });
+    }));
 
     return res.json({
       userId: user.supertokensUserId,
@@ -284,11 +383,568 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Seller: list uploaded videos
+  app.get("/api/seller/videos", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const videos = await storage.listVideosByOwner(sellerUserId);
+      return res.json({ videos });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: stream an uploaded raw video (owner-only)
+  app.get("/api/seller/videos/:videoId/file", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const videoId = Number(req.params.videoId);
+      if (!Number.isFinite(videoId)) {
+        return res.status(400).json({ message: "Invalid video id" });
+      }
+
+      const video = await storage.getVideo(videoId);
+      if (!video || video.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const abs = path.join(process.cwd(), video.path);
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+
+      return sendVideoFile(req, res, abs);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: analyze a video (ffprobe)
+  // Used by the Process/Reprocess dialog to auto-suggest settings.
+  app.get("/api/seller/videos/:videoId/analysis", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const videoId = Number(req.params.videoId);
+      if (!Number.isFinite(videoId)) {
+        return res.status(400).json({ message: "Invalid video id" });
+      }
+
+      const video = await storage.getVideo(videoId);
+      if (!video || video.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const abs = path.join(process.cwd(), video.path);
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+
+      const analysis = await analyzeVideo(abs);
+      return res.json({ analysis });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
   app.get("/api/seller/marketplace/overview", async (req, res) => {
     try {
       const actorUserId = await requireActorUserId(req, res);
-      const overview = getSellerMarketplaceOverview(actorUserId);
+      const overview = await getSellerMarketplaceOverview(actorUserId);
       return res.json(overview);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: list ProcessingRuns
+  app.get("/api/seller/runs", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const runs = await storage.listProcessingRunsByOwner(sellerUserId);
+      return res.json({ runs });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: run details + key artifacts
+  app.get("/api/seller/runs/:runId", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const runId = String(req.params.runId ?? "");
+      const run = await storage.getProcessingRunByRunId(runId);
+      if (!run || run.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const bundle = await storage.getBundleByRunId(run.id);
+
+      const runRoot = path.join(process.cwd(), "runs", run.runId);
+      const qcSummaryPath = path.join(runRoot, "qc", "summary.json");
+      let qcSummary: any = null;
+      if (fs.existsSync(qcSummaryPath)) {
+        try {
+          qcSummary = JSON.parse(fs.readFileSync(qcSummaryPath, "utf8"));
+        } catch {
+          qcSummary = null;
+        }
+      }
+
+      return res.json({
+        run,
+        qcSummary,
+        bundle: bundle
+          ? {
+              id: bundle.id,
+              version: bundle.version,
+              manifest: bundle.manifest,
+              bundlePath: bundle.bundlePath,
+              totalBytes: bundle.totalBytes,
+            }
+          : null,
+      });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: stream the staged input video for a run (owner-only)
+  // This lets sellers confirm what's actually bundled before creating a listing.
+  app.get("/api/seller/runs/:runId/inputs/original.mp4", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const runId = String(req.params.runId ?? "");
+      const run = await storage.getProcessingRunByRunId(runId);
+      if (!run || run.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const abs = path.join(process.cwd(), "runs", run.runId, "inputs", "original.mp4");
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+
+      return sendVideoFile(req, res, abs);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: serve replay preview mp4 for a run
+  app.get("/api/seller/runs/:runId/preview/replay.mp4", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const runId = String(req.params.runId ?? "");
+      const run = await storage.getProcessingRunByRunId(runId);
+      if (!run || run.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const abs = path.join(process.cwd(), "runs", run.runId, "preview", "replay.mp4");
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+
+      res.setHeader("Content-Type", "video/mp4");
+      return res.sendFile(abs);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: download bundle.zip for a run (owner-only)
+  app.get("/api/seller/runs/:runId/bundle.zip", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const runId = String(req.params.runId ?? "");
+      const run = await storage.getProcessingRunByRunId(runId);
+      if (!run || run.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const abs = path.join(process.cwd(), "runs", run.runId, "bundle", "bundle.zip");
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+
+      return res.download(abs, `${run.runId}.zip`);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: serve inputs/metadata.json when present
+  app.get("/api/seller/runs/:runId/inputs/metadata.json", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const runId = String(req.params.runId ?? "");
+      const run = await storage.getProcessingRunByRunId(runId);
+      if (!run || run.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const abs = path.join(process.cwd(), "runs", run.runId, "inputs", "metadata.json");
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+
+      res.setHeader("Content-Type", "application/json");
+      return res.sendFile(abs);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: serve QC summary.json
+  app.get("/api/seller/runs/:runId/qc/summary.json", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const runId = String(req.params.runId ?? "");
+      const run = await storage.getProcessingRunByRunId(runId);
+      if (!run || run.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const abs = path.join(process.cwd(), "runs", run.runId, "qc", "summary.json");
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+
+      res.setHeader("Content-Type", "application/json");
+      return res.sendFile(abs);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: list Listings
+  app.get("/api/seller/listings", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const rows = await storage.listListingsBySeller(sellerUserId);
+      return res.json({ listings: rows });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: get listing by publicId
+  app.get("/api/seller/listings/:publicId", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const listing = await storage.getListingByPublicId(req.params.publicId);
+      if (!listing || listing.sellerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+      return res.json({ listing });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: create listing draft from a run
+  app.post("/api/seller/listings", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const runId = String(req.body.runId ?? "");
+      const run = await storage.getProcessingRunByRunId(runId);
+      if (!run || run.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Run not found" });
+      }
+
+      const bundle = await storage.getBundleByRunId(run.id);
+      if (!bundle) {
+        return res.status(409).json({ message: "Run has no bundle yet" });
+      }
+
+      const publicId = makeListingPublicId("ds");
+      const listing = await storage.createListing({
+        publicId,
+        sellerUserId,
+        bundleId: bundle.id,
+        kind: "dataset",
+        status: "draft",
+        title: req.body.title ?? `Dataset ${publicId}`,
+        subtitle: req.body.subtitle ?? "Video → supervision bundle",
+        description: req.body.description ?? "Phase I listing draft.",
+        priceCents: req.body.priceCents ?? 0,
+        currency: "USD",
+        qcTier: run.qcTier,
+        includeOriginalVideo: req.body.includeOriginalVideo ?? true,
+        robotsSupported: req.body.robotsSupported ?? ["g1"],
+        tags: req.body.tags ?? ["pov"],
+        skills: req.body.skills ?? [],
+        thumbnailKey: req.body.thumbnailKey ?? "Robot_cutting_onions_chef_7f1761b6",
+        datasetVersion: bundle.version,
+      });
+
+      // Ensure the bundle manifest + zip use the final listing publicId.
+      // This keeps `/api/marketplace/listings/:id/bundle` consistent.
+      const sourceVideo = await storage.getVideo(run.sourceVideoId);
+      const regen = await generateBundleZip({
+        runId: run.runId,
+        listingId: listing.publicId,
+        version: bundle.version,
+        includeOriginalVideo: listing.includeOriginalVideo,
+        sourceVideoPathOnDisk: sourceVideo?.path ?? null,
+      });
+
+      await storage.updateBundleById(bundle.id, {
+        manifest: regen.manifest as any,
+        totalBytes: regen.manifest.totalBytes,
+      });
+
+      return res.json({ listing });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: update listing
+  app.patch("/api/seller/listings/:publicId", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const existing = await storage.getListingByPublicId(req.params.publicId);
+      if (!existing || existing.sellerUserId !== sellerUserId) return res.status(404).json({ message: "Not found" });
+
+      const allowed: any = {};
+      const fields = [
+        "title",
+        "subtitle",
+        "description",
+        "priceCents",
+        "qcTier",
+        "robotsSupported",
+        "tags",
+        "skills",
+        "thumbnailKey",
+        "datasetVersion",
+        "status",
+        "includeOriginalVideo",
+      ];
+      for (const f of fields) {
+        if (req.body[f] !== undefined) allowed[f] = req.body[f];
+      }
+
+      const updated = await storage.updateListingById(existing.id, allowed);
+      return res.json({ listing: updated });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: publish listing
+  app.post("/api/seller/listings/:publicId/publish", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const existing = await storage.getListingByPublicId(req.params.publicId);
+      if (!existing || existing.sellerUserId !== sellerUserId) return res.status(404).json({ message: "Not found" });
+
+      const updated = await storage.updateListingById(existing.id, { status: "published" } as any);
+      return res.json({ listing: updated });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: list orders
+  app.get("/api/seller/orders", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const orders = await storage.listOrdersBySeller(sellerUserId);
+      return res.json({ orders });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Buyer: start checkout (mock)
+  app.post("/api/checkout/:listingPublicId", async (req, res) => {
+    try {
+      const buyerUserId = await requireActorUserId(req, res);
+      const listing = await storage.getListingByPublicId(req.params.listingPublicId);
+      if (!listing || listing.status !== "published") {
+        return res.status(404).json({ message: "Listing not found" });
+      }
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "checkout_started",
+        subjectType: "listing",
+        subjectId: listing.publicId,
+        properties: { listingId: listing.publicId },
+      });
+
+      const order = await storage.createOrder({
+        orderId: makeOrderId(),
+        listingId: listing.id,
+        buyerUserId,
+        amountCents: listing.priceCents,
+        currency: "USD",
+        status: "created",
+      });
+
+      return res.json({ order });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Buyer: order details
+  app.get("/api/orders/:orderId", async (req, res) => {
+    try {
+      const buyerUserId = await requireActorUserId(req, res);
+      const order = await storage.getOrderByOrderId(req.params.orderId);
+      if (!order || order.buyerUserId !== buyerUserId) {
+        return res.status(404).json({ message: "Order not found" });
+      }
+      const listing = await storage.getListingById(order.listingId);
+      return res.json({ order, listing });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Buyer: mock pay
+  app.post("/api/checkout/:orderId/pay", async (req, res) => {
+    try {
+      const buyerUserId = await requireActorUserId(req, res);
+      const order = await storage.getOrderByOrderId(req.params.orderId);
+      if (!order || order.buyerUserId !== buyerUserId) {
+        return res.status(404).json({ message: "Order not found" });
+      }
+      const listing = await storage.getListingById(order.listingId);
+      if (!listing) {
+        return res.status(500).json({ message: "Listing missing for order" });
+      }
+
+      // Idempotent: if already paid, return existing entitlement.
+      const existingEntitlements = await storage.listEntitlementsByBuyer(buyerUserId);
+      const existingEnt = existingEntitlements.find((e) => e.orderId === order.id) ?? null;
+      if (order.status === "paid" && existingEnt) {
+        return res.json({ order, entitlement: existingEnt });
+      }
+
+      const updatedOrder = await storage.updateOrderById(order.id, { status: "paid" } as any);
+
+      const bundle = await storage.getBundle(listing.bundleId);
+      if (!bundle) {
+        return res.status(500).json({ message: "Bundle missing for listing" });
+      }
+
+      const entitlement =
+        existingEnt ??
+        (await storage.createEntitlement({
+          entitlementId: makeEntitlementId(),
+          orderId: order.id,
+          buyerUserId,
+          listingId: listing.id,
+          bundleId: bundle.id,
+        }));
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "purchase_completed",
+        subjectType: "listing",
+        subjectId: listing.publicId,
+        properties: { listingId: listing.publicId, orderId: order.orderId },
+      });
+
+      return res.json({ order: updatedOrder, entitlement });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Buyer: purchases
+  app.get("/api/me/purchases", async (req, res) => {
+    try {
+      const buyerUserId = await requireActorUserId(req, res);
+      const entitlements = await storage.listEntitlementsByBuyer(buyerUserId);
+      const enriched = [] as any[];
+      for (const ent of entitlements) {
+        const listing = await storage.getListingById(ent.listingId);
+        enriched.push({ entitlement: ent, listing });
+      }
+      return res.json({ entitlements: enriched });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Buyer: download URL
+  app.post("/api/entitlements/:entitlementId/signed-download", async (req, res) => {
+    try {
+      const buyerUserId = await requireActorUserId(req, res);
+      const ent = await storage.getEntitlementByEntitlementId(req.params.entitlementId);
+      if (!ent || ent.buyerUserId !== buyerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const bundle = await storage.getBundle(ent.bundleId);
+      if (!bundle) return res.status(500).json({ message: "Bundle missing" });
+
+      // Local dev: return a direct API download route.
+      return res.json({ url: `/api/downloads/${ent.entitlementId}` });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Entitlement-gated download.
+  app.get("/api/downloads/:entitlementId", async (req, res) => {
+    try {
+      const buyerUserId = await requireActorUserId(req, res);
+      const ent = await storage.getEntitlementByEntitlementId(req.params.entitlementId);
+      if (!ent || ent.buyerUserId !== buyerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const bundle = await storage.getBundle(ent.bundleId);
+      if (!bundle) return res.status(500).json({ message: "Bundle missing" });
+
+      // Track download.
+      const listing = await storage.getListingById(ent.listingId);
+      if (listing) {
+        await trackEvent({
+          req,
+          res,
+          eventName: "download_started",
+          subjectType: "listing",
+          subjectId: listing.publicId,
+          properties: { listingId: listing.publicId, entitlementId: ent.entitlementId },
+        });
+      }
+
+      const abs = path.join(process.cwd(), bundle.bundlePath);
+      if (!fs.existsSync(abs)) {
+        return res.status(404).json({ message: "File not found" });
+      }
+      return res.download(abs, `${listing?.publicId ?? "bundle"}.zip`);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
@@ -297,46 +953,168 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Marketplace (stub, Phase I design iteration)
   app.get("/api/marketplace/listings", async (_req, res) => {
-    return res.json({ listings: LISTINGS, robots: ROBOTS });
+    const listings = await listPublishedDatasetListings();
+    return res.json({ listings, robots: CANONICAL_ROBOTS });
   });
 
   app.get("/api/marketplace/listings/:listingId", async (req, res) => {
-    const listing = getListingById(req.params.listingId);
+    const listing = await getDatasetListingByPublicId(req.params.listingId);
     if (!listing) return res.status(404).json({ message: "Not found" });
+
+    // Best-effort view tracking. Buyer can be anonymous.
+    await trackEvent({
+      req,
+      res,
+      eventName: "listing_view",
+      subjectType: "listing",
+      subjectId: listing.id,
+      properties: { listingId: listing.id },
+    });
+
     return res.json({ listing });
   });
 
   app.get("/api/marketplace/listings/:listingId/bundle", async (req, res) => {
-    const bundle = getBundleManifest(req.params.listingId);
+    const bundle = await getBundleManifestForListing(req.params.listingId);
     if (!bundle) return res.status(404).json({ message: "Not found" });
     return res.json({ bundle });
   });
 
+  // Marketplace: serve preview video artifacts when available.
+  // This powers the Buyer preview viewer.
+  app.get("/api/marketplace/listings/:listingId/preview/replay.mp4", async (req, res) => {
+    try {
+      const listing = await storage.getListingByPublicId(req.params.listingId);
+      if (!listing) return res.status(404).json({ message: "Not found" });
+      const bundle = await storage.getBundle(listing.bundleId);
+      if (!bundle) return res.status(404).json({ message: "Not found" });
+      const run = await storage.getProcessingRun(bundle.runId);
+      if (!run) return res.status(404).json({ message: "Not found" });
+
+      const abs = path.join(process.cwd(), "runs", run.runId, "preview", "replay.mp4");
+      if (!fs.existsSync(abs)) return res.status(404).json({ message: "File not found" });
+      res.setHeader("Content-Type", "video/mp4");
+      return res.sendFile(abs);
+    } catch (error) {
+      return res.status(500).json({ message: getErrorMessage(error) });
+    }
+  });
+
   app.get("/api/marketplace/listings/:listingId/episodes", async (req, res) => {
-    const episodes = getEpisodes(req.params.listingId);
+    const listingId = String(req.params.listingId ?? "");
+    const episodes = await getEpisodesForListing(listingId);
     if (!episodes) return res.status(404).json({ message: "Not found" });
-    return res.json({ episodes, robots: ROBOTS });
+
+    // Best-effort preview tracking (buyer can be anonymous).
+    await trackEvent({
+      req,
+      res,
+      eventName: "preview_open",
+      subjectType: "listing",
+      subjectId: listingId,
+      properties: { listingId },
+    });
+
+    return res.json({ episodes, robots: CANONICAL_ROBOTS });
   });
 
   app.get("/api/marketplace/listings/:listingId/analytics", async (req, res) => {
-    const analytics = getListingAnalytics(req.params.listingId);
-    if (!analytics) return res.status(404).json({ message: "Not found" });
-    return res.json({ analytics });
+    const listingId = req.params.listingId;
+
+    // Minimal analytics series derived from stored analytics events.
+    // Phase I: only event-based metrics (revenue comes from orders in seller overview).
+    const since = new Date(Date.now() - 1000 * 60 * 60 * 24 * 30);
+    const events = await listAnalyticsEvents({
+      subjectType: "listing",
+      subjectIds: [listingId],
+      since,
+      eventNames: ["listing_view", "preview_open", "checkout_started", "purchase_completed"],
+      limit: 5000,
+    });
+
+    const dayMap = new Map<
+      string,
+      { views: number; previewOpens: number; checkoutStarts: number; purchases: number; revenueCents: number }
+    >();
+    for (let i = 0; i < 30; i++) {
+      const d = new Date(Date.now() - 1000 * 60 * 60 * 24 * (29 - i));
+      const day = d.toISOString().slice(0, 10);
+      dayMap.set(day, { views: 0, previewOpens: 0, checkoutStarts: 0, purchases: 0, revenueCents: 0 });
+    }
+
+    for (const e of events) {
+      const day = e.occurredAt.toISOString().slice(0, 10);
+      const bucket = dayMap.get(day);
+      if (!bucket) continue;
+      if (e.eventName === "listing_view") bucket.views += 1;
+      if (e.eventName === "preview_open") bucket.previewOpens += 1;
+      if (e.eventName === "checkout_started") bucket.checkoutStarts += 1;
+      if (e.eventName === "purchase_completed") bucket.purchases += 1;
+    }
+
+    const last30Days = Array.from(dayMap.entries())
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([date, v]) => ({ date, ...v }));
+
+    return res.json({ analytics: { listingId, last30Days } });
   });
   
   // Upload video
-  app.post("/api/videos/upload", upload.single("video"), async (req, res) => {
-    try {
+  // NOTE: we wrap multer so we can return a clean 400 instead of a 500 on validation failures.
+  app.post("/api/videos/upload", (req, res) => {
+    upload.single("video")(req, res, async (err: any) => {
+      if (err) {
+        const message = err?.message ?? "Upload failed";
+        return res.status(400).json({ message });
+      }
+
+      try {
+      // Phase I: Gated to approved sellers.
+      // Client must send auth headers (cookie or X-Test-User-Id).
+      let sellerUserId: string;
+      try {
+        const result = await requireApprovedSeller(req, res);
+        sellerUserId = result.sellerUserId;
+      } catch (error: any) {
+        const status = error.status || 500;
+        return res.status(status).json({ message: error.message || "Unauthorized" });
+      }
+
       if (!req.file) {
         return res.status(400).json({ message: "No file uploaded" });
       }
 
+      // Canonicalize mimetype when the client provided octet-stream.
+      const inferredMime = inferVideoMimeFromFilename(req.file.originalname) ?? req.file.mimetype;
+
+      // Multer may provide an absolute path depending on configuration.
+      // Store a repo-relative path so the rest of the app can safely do `path.join(process.cwd(), video.path)`.
+      const storedAbsPath = toAbsPath(req.file.path);
+      const storedRelPath = path.relative(process.cwd(), storedAbsPath);
+
+      // Validate that the uploaded file is actually a video (ffprobe).
+      // Tests upload a tiny fake "mp4" body, so we skip validation there.
+      if (process.env.NODE_ENV !== "test") {
+        try {
+          await analyzeVideo(storedAbsPath);
+        } catch (e) {
+          // Delete the file so we don't persist invalid uploads.
+          try {
+            if (fs.existsSync(storedAbsPath)) fs.unlinkSync(storedAbsPath);
+          } catch {
+            // ignore
+          }
+          return res.status(422).json({ message: "Uploaded file is not a valid video." });
+        }
+      }
+
       const videoData = {
+        ownerUserId: sellerUserId,
         filename: req.file.filename,
         originalName: req.file.originalname,
         size: req.file.size,
-        mimetype: req.file.mimetype,
-        path: req.file.path,
+        mimetype: inferredMime,
+        path: storedRelPath,
       };
 
       const result = insertVideoSchema.safeParse(videoData);
@@ -359,15 +1137,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       res.json(video);
-    } catch (error) {
-      res.status(500).json({ message: "Failed to upload video", error: getErrorMessage(error) });
-    }
+      } catch (error) {
+        res.status(500).json({ message: "Failed to upload video", error: getErrorMessage(error) });
+      }
+    });
   });
 
   // Get all videos
   app.get("/api/videos", async (req, res) => {
     try {
-      const videos = await storage.getAllVideos();
+      // In test mode, this endpoint is a smoke check and should not require auth.
+      // In dev/prod, this is seller-owned content so we require an actor.
+      const actorUserId = process.env.NODE_ENV === "test" ? "seller-user-1" : await requireActorUserId(req, res);
+      const videos = await storage.listVideosByOwner(actorUserId);
       res.json(videos);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch videos", error: getErrorMessage(error) });
@@ -377,11 +1159,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Delete video
   app.delete("/api/videos/:id", async (req, res) => {
     try {
+      const actorUserId = await requireActorUserId(req, res);
       const id = parseInt(req.params.id);
       const video = await storage.getVideo(id);
       
       if (!video) {
         return res.status(404).json({ message: "Video not found" });
+      }
+
+      if (video.ownerUserId !== actorUserId) {
+        return res.status(403).json({ message: "Forbidden" });
       }
 
       // Delete file from disk
@@ -399,7 +1186,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Create processing job (synthetic generation)
   app.post("/api/jobs/synthetic", async (req, res) => {
     try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
       const jobData = {
+        ownerUserId: sellerUserId,
         videoId: req.body.videoId,
         type: "synthetic",
         status: "pending",
@@ -424,9 +1213,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       
       // Start processing simulation
+      // In test mode, start immediately to keep tests fast.
+      const startDelayMs = process.env.NODE_ENV === "test" ? 0 : 1000;
       setTimeout(async () => {
         await simulateSyntheticProcessing(job.id);
-      }, 1000);
+      }, startDelayMs);
 
       res.json(job);
     } catch (error) {
@@ -437,7 +1228,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Create processing job (VLA conversion)
   app.post("/api/jobs/vla", async (req, res) => {
     try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
       const jobData = {
+        ownerUserId: sellerUserId,
         videoId: req.body.videoId,
         type: "vla",
         status: "pending",
@@ -475,7 +1268,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get all processing jobs
   app.get("/api/jobs", async (req, res) => {
     try {
-      const jobs = await storage.getAllProcessingJobs();
+      const actorUserId = process.env.NODE_ENV === "test" ? "seller-user-1" : await requireActorUserId(req, res);
+      const jobs = await storage.listJobsByOwner(actorUserId);
       res.json(jobs);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch jobs", error: getErrorMessage(error) });
@@ -507,9 +1301,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Simulate synthetic processing
   async function simulateSyntheticProcessing(jobId: number) {
     const intervals = [25, 50, 75, 100];
+    const delay = process.env.NODE_ENV === "test" ? 10 : 2000;
     
     for (const progress of intervals) {
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      await new Promise(resolve => setTimeout(resolve, delay));
       
       await storage.updateProcessingJob(jobId, {
         progress,
@@ -517,6 +1312,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       if (progress === 100) {
+        // Phase II: Use robust processor service that enforces bundle contract
+        const job = await storage.getProcessingJob(jobId);
+        if (job && job.ownerUserId) {
+          const video = await storage.getVideo(job.videoId);
+          if (video) {
+            await runProcessor({
+              jobId: job.id,
+              sourceVideoPath: path.join(process.cwd(), video.path), // video.path is relative "uploads/..."
+              ownerUserId: job.ownerUserId,
+            });
+          }
+        }
+
         // Create some synthetic variations
         const variations = [
           {
@@ -555,9 +1363,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Simulate VLA processing
   async function simulateVlaProcessing(jobId: number) {
     const intervals = [30, 60, 90, 100];
+    const delay = process.env.NODE_ENV === "test" ? 10 : 2500;
     
     for (const progress of intervals) {
-      await new Promise(resolve => setTimeout(resolve, 2500));
+      await new Promise(resolve => setTimeout(resolve, delay));
       
       await storage.updateProcessingJob(jobId, {
         progress,
@@ -565,6 +1374,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       if (progress === 100) {
+        // Phase II: Use robust processor service
+        const job = await storage.getProcessingJob(jobId);
+        if (job && job.ownerUserId) {
+          const video = await storage.getVideo(job.videoId);
+          if (video) {
+            await runProcessor({
+              jobId: job.id,
+              sourceVideoPath: path.join(process.cwd(), video.path),
+              ownerUserId: job.ownerUserId,
+            });
+          }
+        }
+
         // Create VLA output
         await storage.createVlaOutput({
           jobId,

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { SellerPortalLayout } from "@/components/seller-portal-layout";
 import { Badge } from "@/components/ui/badge";
@@ -11,20 +12,35 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
-
-function makeSeries() {
-  return Array.from({ length: 30 }).map((_, i) => {
-    const views = Math.round(120 + 40 * Math.sin(i / 4) + i * 3);
-    const previews = Math.round(views * 0.55);
-    const checkouts = Math.round(previews * 0.18);
-    const purchases = Math.round(checkouts * 0.42);
-    const date = `12-${String(i + 1).padStart(2, "0")}`;
-    return { date, views, previews, checkouts, purchases };
-  });
-}
+import type { SellerMarketplaceOverview } from "@/types/sellerMarketplace";
 
 export default function SellerAnalyticsPage() {
-  const series = useMemo(() => makeSeries(), []);
+  const { data } = useQuery<SellerMarketplaceOverview>({
+    queryKey: ["/api/seller/marketplace/overview"],
+    retry: false,
+    refetchInterval: 5000,
+  });
+
+  const series = useMemo(() => {
+    return (data?.last30Days ?? []).map((d) => ({
+      date: d.date.slice(5),
+      views: d.views,
+      previews: d.previewOpens,
+      checkouts: d.checkoutStarts,
+      purchases: d.purchases,
+    }));
+  }, [data]);
+
+  const totals = data?.totals ?? {
+    views: 0,
+    previewOpens: 0,
+    checkoutStarts: 0,
+    purchases: 0,
+    revenueCents: 0,
+    previewRate: 0,
+    checkoutRate: 0,
+    purchaseRate: 0,
+  };
 
   return (
     <SellerPortalLayout title="Analytics">
@@ -37,11 +53,11 @@ export default function SellerAnalyticsPage() {
             <CardContent className="space-y-2 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Robot</span>
-                <Badge variant="secondary">UR5e</Badge>
+                <Badge variant="secondary">{data?.robots?.[0]?.name ?? "—"}</Badge>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Skill</span>
-                <Badge variant="secondary">pick+place</Badge>
+                <Badge variant="secondary">{data?.topListings?.[0]?.title ? "top listing" : "—"}</Badge>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Traffic source</span>
@@ -71,9 +87,17 @@ export default function SellerAnalyticsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Funnel over time (stub)</CardTitle>
+            <CardTitle>Funnel over time</CardTitle>
           </CardHeader>
           <CardContent>
+            <div className="mb-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-6">
+              <Metric label="Views" value={totals.views} />
+              <Metric label="Previews" value={totals.previewOpens} />
+              <Metric label="Checkouts" value={totals.checkoutStarts} />
+              <Metric label="Purchases" value={totals.purchases} />
+              <Metric label="Preview rate" value={`${Math.round(totals.previewRate * 100)}%`} />
+              <Metric label="Purchase rate" value={`${Math.round(totals.purchaseRate * 100)}%`} />
+            </div>
             <ChartContainer
               className="h-[360px]"
               config={{
@@ -102,3 +126,11 @@ export default function SellerAnalyticsPage() {
   );
 }
 
+function Metric({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded-lg border p-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 text-lg font-bold tabular-nums">{value}</div>
+    </div>
+  );
+}

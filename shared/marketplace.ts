@@ -62,6 +62,18 @@ export type EpisodeSummary = {
   validations: EpisodeRobotValidation[];
 };
 
+/**
+ * On-disk index file written into a run and bundled into bundle.zip.
+ *
+ * Path (recommended): `runs/<runId>/dataset/episodes.json`
+ */
+export type EpisodeIndexFile = {
+  contractVersion: "v0";
+  runId: string;
+  createdAt: string;
+  episodes: EpisodeSummary[];
+};
+
 export type ListingAnalytics = {
   listingId: string;
   last30Days: {
@@ -73,4 +85,3 @@ export type ListingAnalytics = {
     revenueCents: number;
   }[];
 };
-

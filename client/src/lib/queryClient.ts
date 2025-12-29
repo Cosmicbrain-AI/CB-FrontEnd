@@ -13,13 +13,17 @@ export async function apiRequest(
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
+  const isFormData = typeof FormData !== "undefined" && data instanceof FormData;
+
   const res = await fetch(url, {
     method,
     headers: {
-      ...(data ? { "Content-Type": "application/json" } : {}),
+      // IMPORTANT: never set Content-Type manually for FormData.
+      // The browser must provide the boundary.
+      ...(data && !isFormData ? { "Content-Type": "application/json" } : {}),
       ...getDevAuthHeaders(),
     },
-    body: data ? JSON.stringify(data) : undefined,
+    body: data ? (isFormData ? data : JSON.stringify(data)) : undefined,
     credentials: "include",
   });
 

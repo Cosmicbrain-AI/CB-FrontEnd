@@ -20,7 +20,7 @@ The architecture is intentionally split into:
    - Postgres (Drizzle)
 2) **Data plane (large blobs + artifacts)**
    - Local disk (dev)
-   - Google Cloud Storage (hosted)
+   - Object storage (S3-compatible) (hosted; planned)
 
 This matches modern ML/data marketplace patterns:
 - database stores pointers, not blobs
@@ -38,7 +38,7 @@ This matches modern ML/data marketplace patterns:
 ### `server/` (Express API)
 - API endpoints for uploads, jobs/runs, marketplace, admin.
 - Auth integration (SuperTokens).
-- Will host signed-download endpoints (and/or mint GCS signed URLs).
+- Will host signed-download endpoints (and/or mint object-storage signed URLs).
 
 ### `shared/` (Schema + shared types)
 - `shared/schema.ts` is the source of truth for DB schema.
@@ -91,12 +91,21 @@ Future:
 
 ## 6) Storage architecture
 
-We implement a `BlobStore` interface.
+### Current reality (Phase I in this repo)
 
-- `LocalDiskBlobStore` for local dev.
-- `GcsBlobStore` for hosted.
+- Metadata persistence is behind `STORAGE_BACKEND=memory|db`.
+  - `memory` (default): in-process maps via `MemStorage`.
+  - `db`: Postgres via Drizzle via `DbStorage`.
+- Large files (uploads + run artifacts + bundle.zip) are stored on **local disk**:
+  - `uploads/<file>` for raw uploads
+  - `runs/<runId>/...` for processing outputs
 
-All uploads and bundles are stored in the blob store. Postgres stores keys and metadata.
+### Near-term direction (next PRs)
+
+We will introduce an explicit blob storage interface (S3/GCS-compatible) so we can:
+- store large immutable artifacts in object storage
+- keep Postgres as the control plane (metadata + auth + commerce)
+- enforce multi-tenant isolation by object prefixes and DB ownership checks
 
 ---
 
@@ -111,4 +120,3 @@ Payments are behind a provider interface:
 ## 8) Security model
 
 See `docs/SECURITY.md`.
-

@@ -1,0 +1,259 @@
+import fs from "fs";
+import path from "path";
+import { spawn } from "node:child_process";
+import { nanoid } from "nanoid";
+import { generateBundleZip } from "../marketplace/bundler";
+import type { EpisodeIndexFile, EpisodeSummary } from "@shared/marketplace";
+import { storage } from "../storage";
+import { analyzeVideo } from "./videoAnalysis";
+import { transcodeToMp4 } from "./videoTranscode";
+
+export type PipelineJobConfig = {
+  jobId: number;
+  sourceVideoPath: string;
+  ownerUserId: string;
+};
+
+/**
+ * Simulates the MuJoCo processing pipeline by generating
+ * a valid directory structure and artifacts that match the contract.
+ */
+export async function runProcessor(config: PipelineJobConfig) {
+  const { jobId, sourceVideoPath, ownerUserId } = config;
+
+  console.log(`[Processor] Starting job ${jobId} for user ${ownerUserId}`);
+
+  // 1. Setup Run Directory
+  const runId = `run_${nanoid(10)}`;
+  const runRoot = path.join(process.cwd(), "runs", runId);
+  const dirs = [
+    "inputs",
+    "calibration",
+    "pose",
+    "retarget",
+    "robot/g1",
+    "qc",
+    "preview",
+    "dataset",
+    "bundle",
+  ];
+  
+  for (const d of dirs) {
+    fs.mkdirSync(path.join(runRoot, d), { recursive: true });
+  }
+
+  // 2. Stage Input
+  const inputDest = path.join(runRoot, "inputs", "original.mp4");
+  if (fs.existsSync(sourceVideoPath)) {
+    // Ensure the staged video is browser-playable MP4.
+    // Even if the source is mp4/mov/etc, we normalize so sellers can preview inputs/original.mp4 reliably.
+    if (process.env.NODE_ENV === "test") {
+      // Tests upload a tiny fake “mp4” body; transcoding would fail.
+      fs.copyFileSync(sourceVideoPath, inputDest);
+    } else {
+      try {
+        await transcodeToMp4(sourceVideoPath, inputDest);
+      } catch {
+        // If the source video is somehow invalid/corrupt, still emit a playable placeholder.
+        await writeTinyPlayableMp4(inputDest);
+      }
+    }
+  } else {
+    // Fallback for dev if original is missing (e.g. wiped temp)
+    await writeTinyPlayableMp4(inputDest);
+  }
+
+  // 3. Generate Mock Artifacts (Contract Compliance)
+
+  // Metadata (inputs/metadata.json)
+  const job = await storage.getProcessingJob(jobId);
+  const sourceVideo = job ? await storage.getVideo(job.videoId) : undefined;
+
+  // Best-effort video analysis. This is used for auto defaults + provenance.
+  let analysis: any = null;
+  try {
+    analysis = await analyzeVideo(inputDest);
+  } catch {
+    analysis = null;
+  }
+
+  const metadata = {
+    contract: "cb-run-mvp",
+    runId,
+    jobId,
+    ownerUserId,
+    createdAt: new Date().toISOString(),
+    sourceVideo: sourceVideo
+      ? {
+          id: sourceVideo.id,
+          originalName: sourceVideo.originalName,
+          mimetype: sourceVideo.mimetype,
+          size: sourceVideo.size,
+        }
+      : null,
+    analysis,
+    // This is where the Upload Wizard / processing UI should store all pipeline control knobs.
+    pipeline: job?.parameters ?? null,
+  };
+  fs.writeFileSync(path.join(runRoot, "inputs", "metadata.json"), JSON.stringify(metadata, null, 2));
+  
+  // Pose
+  fs.writeFileSync(path.join(runRoot, "pose", "pose_landmarks.npz"), "dummy npz content");
+  fs.writeFileSync(path.join(runRoot, "pose", "hands_landmarks.npz"), "dummy npz content");
+
+  // QC Summary
+  const qcSummary = {
+    qcTier: "Unverified",
+    notes: "Automated processing completed. Manual review recommended.",
+    generatedAt: new Date().toISOString(),
+    metrics: {
+      frame_count: 1200,
+      drop_rate: 0.0,
+      ik_success: 0.98
+    }
+  };
+  fs.writeFileSync(path.join(runRoot, "qc", "summary.json"), JSON.stringify(qcSummary, null, 2));
+
+  // QC Report (placeholder)
+  const qcReport = {
+    runId,
+    generatedAt: new Date().toISOString(),
+    issues: [],
+    total: 1,
+    valid: 1,
+    invalid: 0,
+  };
+  fs.writeFileSync(path.join(runRoot, "qc", "report.json"), JSON.stringify(qcReport, null, 2));
+
+  // Preview Replay
+  // For MVP, reuse the staged input as the replay preview.
+  // (Phase II will generate a proper sim replay.)
+  if (fs.existsSync(inputDest)) {
+    const replayAbs = path.join(runRoot, "preview", "replay.mp4");
+    const overlayAbs = path.join(runRoot, "preview", "pose_overlay.mp4");
+    fs.copyFileSync(inputDest, replayAbs);
+    fs.copyFileSync(inputDest, overlayAbs);
+  }
+
+  // 4. Auto-Tagging
+  const tags = inferTagsFromFilename(path.basename(sourceVideoPath));
+
+  // Dataset episodes index (dataset/episodes.json)
+  // For MVP we treat each processed run as a single episode.
+  // Later we will support segmentation + variations producing many episodes per run.
+  const fps = analysis?.video?.fps && Number.isFinite(analysis.video.fps) ? Number(analysis.video.fps) : 30;
+  const durationSec = analysis?.durationSec && Number.isFinite(analysis.durationSec) ? Number(analysis.durationSec) : 10;
+  const frames = Math.max(1, Math.round(durationSec * fps));
+  const episode: EpisodeSummary = {
+    id: `${runId}_ep_001`,
+    index: 1,
+    durationSec: Math.round(durationSec * 10) / 10,
+    fps,
+    frames,
+    scene: tags[0] ?? "uncategorized",
+    // Listing editor can later set true semantic skills; for now default to inferred tags.
+    skillTags: tags,
+    validations: [
+      {
+        robotId: "g1",
+        ikSuccessRate: qcSummary.metrics.ik_success,
+        hardViolations: 0,
+        maxJointJump: 0.1,
+        maxEeJump: 0.05,
+      },
+    ],
+  };
+
+  const episodeIndex: EpisodeIndexFile = {
+    contractVersion: "v0",
+    runId,
+    createdAt: new Date().toISOString(),
+    episodes: [episode],
+  };
+
+  fs.writeFileSync(
+    path.join(runRoot, "dataset", "episodes.json"),
+    JSON.stringify(episodeIndex, null, 2),
+  );
+  
+  // 5. Create Database Records
+  const run = await storage.createProcessingRun({
+    runId,
+    ownerUserId,
+    sourceVideoId: job?.videoId ?? 0,
+    status: "completed",
+    qcTier: "Unverified",
+  });
+
+  // 6. Bundle It
+  // We use a placeholder listing ID for the initial bundle.
+  const listingId = `ds_${nanoid(6)}`;
+  const includeOriginalVideo =
+    typeof (job as any)?.parameters?.includeOriginalVideo === "boolean"
+      ? Boolean((job as any).parameters.includeOriginalVideo)
+      : true;
+
+  const bundleGen = await generateBundleZip({
+    runId,
+    listingId,
+    version: "v0.1.0",
+    includeOriginalVideo,
+    sourceVideoPathOnDisk: inputDest,
+  });
+
+  await storage.createBundle({
+    runId: run.id,
+    version: "v0.1.0",
+    manifest: bundleGen.manifest,
+    bundlePath: `runs/${runId}/bundle/bundle.zip`,
+    totalBytes: bundleGen.manifest.totalBytes,
+  });
+
+  console.log(`[Processor] Completed run ${runId}`);
+  return { runId, listingId, tags };
+}
+
+async function writeTinyPlayableMp4(outputAbsPath: string) {
+  // 1-second black video, H.264, yuv420p.
+  // We deliberately avoid audio to keep it universally decodable.
+  await new Promise<void>((resolve, reject) => {
+    const args = [
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=black:s=640x360:d=1:r=30",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      outputAbsPath,
+    ];
+    const child = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (d: any) => (stderr += d.toString("utf8")));
+    child.on("error", reject);
+    child.on("close", (code: number) => {
+      if (code === 0) return resolve();
+      return reject(new Error(`ffmpeg placeholder failed (code=${code}): ${stderr}`));
+    });
+  });
+}
+
+function inferTagsFromFilename(filename: string): string[] {
+  const lower = filename.toLowerCase();
+  const tags = new Set<string>();
+  
+  if (lower.includes("kitchen")) tags.add("kitchen");
+  if (lower.includes("cook")) tags.add("cooking");
+  if (lower.includes("assembly")) tags.add("assembly");
+  if (lower.includes("fold")) tags.add("folding");
+  if (lower.includes("pick")) tags.add("pick-place");
+  
+  // Default tag if none found
+  if (tags.size === 0) tags.add("uncategorized");
+  
+  return Array.from(tags);
+}

@@ -62,7 +62,7 @@ When using cookie-based sessions:
 ## 5) Upload security (GB-scale)
 
 Large file best practice:
-- Browser uploads directly to GCS via resumable sessions.
+- Browser uploads directly to object storage via resumable/multipart sessions.
 - Backend mints upload session / signed URLs.
 
 Controls:
@@ -82,7 +82,7 @@ Download flow:
 2) Server verifies entitlement
 3) Server returns either:
    - signed download token that proxies through server, OR
-   - GCS signed URL
+   - object storage signed URL (S3/GCS)
 
 Controls:
 - Short TTL on signed URLs/tokens
@@ -107,9 +107,9 @@ Never query by `id` without verifying ownership.
 
 Never commit secrets.
 
-Hosted (GCP) best practice:
-- Use Workload Identity for backend → GCS (no long-lived keys).
-- Store remaining secrets in Secret Manager.
+Hosted best practice:
+- Prefer workload identity / instance roles (no long-lived keys).
+- Store remaining secrets in a secrets manager.
 
 Local dev:
 - `.env` and `.env.example`.
@@ -124,4 +124,3 @@ We maintain an audit log for:
 - entitlement revocations
 
 This supports investigations and investor “evidence”.
-

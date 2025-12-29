@@ -204,6 +204,28 @@
   }
 }
 
+@keyframes cb-indeterminate {
+  0% {
+    background-position: 0% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.cb-indeterminate {
+  background: linear-gradient(
+    90deg,
+    rgba(139, 92, 246, 0.15) 0%,
+    rgba(139, 92, 246, 0.9) 25%,
+    rgba(168, 85, 247, 0.9) 50%,
+    rgba(139, 92, 246, 0.9) 75%,
+    rgba(139, 92, 246, 0.15) 100%
+  );
+  background-size: 200% 100%;
+  animation: cb-indeterminate 1.2s linear infinite;
+}
+
 @layer utilities {
   .bg-surface {
     background-color: var(--surface);

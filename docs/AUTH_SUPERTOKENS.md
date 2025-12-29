@@ -60,10 +60,12 @@ Then configure `.env` from `.env.example`.
 
 ## 4) Session verification in Express
 
-We will add middleware:
-- `requireSession` (valid SuperTokens session)
-- `requireRole('admin' | 'seller' | 'buyer')`
-- `requireApprovedSeller` (sellerStatus=approved)
+Current:
+- `requireActorUserId` resolves the acting user via:
+  - SuperTokens session when SuperTokens is enabled
+  - `DEV_AUTH_BYPASS=true` headers/query params for dev UI
+  - `NODE_ENV=test` headers for tests
+- `requireApprovedSeller` enforces role + `sellerStatus=approved`.
 
 All protected endpoints must use these.
 

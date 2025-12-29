@@ -1,8 +1,8 @@
 # Development workflow (branching, PRs, testing)
 
 This document defines the **standard, repeatable workflow** for developing in this repo.
-It intentionally mirrors the workflow in `../mujoco_test` so future devs can pick up
-exactly where we left off.
+It intentionally mirrors the workflow used across our internal projects so future devs can pick up
+this repo quickly.
 
 ## Core principles
 
@@ -49,8 +49,7 @@ npm run build
 ```
 
 Notes:
-- `npm run test` and `npm run smoke` will be added in PR0002.
-- Until PR0002 lands, `npm run check` is the minimum gate.
+- `npm run test` and `npm run smoke` are part of the default workflow.
 
 ---
 

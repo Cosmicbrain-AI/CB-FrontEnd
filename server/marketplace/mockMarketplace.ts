@@ -5,20 +5,16 @@ import type {
   DatasetListing,
   EpisodeSummary,
   ListingAnalytics,
-  RobotSpec,
 } from "@shared/marketplace";
+
+import { ROBOTS } from "./robots";
 
 function fakeChecksum(path: string) {
   // deterministic-ish placeholder
   return Buffer.from(path).toString("base64").slice(0, 32).padEnd(32, "0");
 }
 
-export const ROBOTS: RobotSpec[] = [
-  { id: "ur5e", name: "UR5e", thumbnailKey: "Robot_assembling_PCB_electronics_de1d7aac", dof: 6 },
-  { id: "franka", name: "Franka Panda", thumbnailKey: "Robot_cutting_onions_chef_7f1761b6", dof: 7 },
-  { id: "kuka", name: "KUKA KR3", thumbnailKey: "Warehouse_robot_on_wheels_7ded1ae9", dof: 6 },
-  { id: "fetch", name: "Fetch Mobile Manipulator", thumbnailKey: "Robot_cleaning_floor_home_efd3621f", dof: 7 },
-];
+export { ROBOTS };
 
 export const LISTINGS: DatasetListing[] = [
   {
