@@ -29,6 +29,7 @@ export async function runProcessor(config: PipelineJobConfig) {
   const dirs = [
     "inputs",
     "calibration",
+    "calibration/debug",
     "pose",
     "retarget",
     "robot/g1",
@@ -63,7 +64,7 @@ export async function runProcessor(config: PipelineJobConfig) {
     await writeTinyPlayableMp4(inputDest);
   }
 
-  // 3. Generate Mock Artifacts (Contract Compliance)
+  // 3. Generate artifacts (contract compliance)
 
   // Metadata (inputs/metadata.json)
   const job = await storage.getProcessingJob(jobId);
@@ -92,14 +93,76 @@ export async function runProcessor(config: PipelineJobConfig) {
         }
       : null,
     analysis,
-    // This is where the Upload Wizard / processing UI should store all pipeline control knobs.
+    // Pipeline control knobs.
+    // We persist these in the run for provenance so that:
+    // - the exact processing settings are auditable
+    // - export/library indexing can reason about camera streams / capture IDs
+    // - future distributed workers can resume based on artifacts alone
     pipeline: job?.parameters ?? null,
   };
   fs.writeFileSync(path.join(runRoot, "inputs", "metadata.json"), JSON.stringify(metadata, null, 2));
+
+  // Calibration artifacts.
+  // For Phase I, we accept either auto calibration (no seller-supplied JSON)
+  // or provided calibration from the processing dialog.
+  // We always emit contract-shaped files so downstream stages can rely on them.
+  const pipelineParams: any = job?.parameters ?? {};
+  const calibMode = String(pipelineParams?.calibration?.mode ?? "auto");
+  const tier = {
+    mode: calibMode === "provided" ? "provided" : "auto",
+    source: calibMode === "provided" ? "seller" : "pipeline",
+    generatedAt: new Date().toISOString(),
+    confidence: calibMode === "provided" ? 1.0 : 0.5,
+  };
+  fs.writeFileSync(path.join(runRoot, "calibration", "tier.json"), JSON.stringify(tier, null, 2));
+
+  const intrinsics =
+    calibMode === "provided" && pipelineParams?.calibration?.intrinsics
+      ? pipelineParams.calibration.intrinsics
+      : {
+          fx: 0,
+          fy: 0,
+          cx: 0,
+          cy: 0,
+          distortion: [],
+          note: "Phase I placeholder (auto calibration not implemented yet)",
+        };
+
+  const extrinsics =
+    calibMode === "provided" && pipelineParams?.calibration?.extrinsics
+      ? pipelineParams.calibration.extrinsics
+      : {
+          T_world_camera: [
+            [1, 0, 0, 0],
+            [0, 1, 0, 0],
+            [0, 0, 1, 0],
+            [0, 0, 0, 1],
+          ],
+          note: "Phase I placeholder (auto extrinsics not implemented yet)",
+        };
+
+  fs.writeFileSync(path.join(runRoot, "calibration", "intrinsics.json"), JSON.stringify(intrinsics, null, 2));
+  fs.writeFileSync(path.join(runRoot, "calibration", "extrinsics.json"), JSON.stringify(extrinsics, null, 2));
   
   // Pose
   fs.writeFileSync(path.join(runRoot, "pose", "pose_landmarks.npz"), "dummy npz content");
   fs.writeFileSync(path.join(runRoot, "pose", "hands_landmarks.npz"), "dummy npz content");
+
+  // Retarget + robot artifacts (placeholder).
+  // These are emitted so the run folder matches the contract and downstream tooling
+  // (QC, replay, exports) can assume a stable set of paths.
+  fs.writeFileSync(
+    path.join(runRoot, "retarget", "end_effector_intent.jsonl"),
+    JSON.stringify({ note: "Phase I placeholder end-effector intent" }) + "\n",
+  );
+  fs.writeFileSync(
+    path.join(runRoot, "robot", "g1", "joint_trajectory.jsonl"),
+    JSON.stringify({ note: "Phase I placeholder joint trajectory" }) + "\n",
+  );
+  fs.writeFileSync(
+    path.join(runRoot, "robot", "g1", "diagnostics.json"),
+    JSON.stringify({ ikSuccessRate: 0.98, hardViolations: 0, note: "Phase I placeholder diagnostics" }, null, 2),
+  );
 
   // QC Summary
   const qcSummary = {

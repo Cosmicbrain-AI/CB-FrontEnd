@@ -44,6 +44,9 @@ export const users = pgTable("users", {
   email: text("email"),
   role: text("role").notNull().default("buyer"), // buyer | seller | admin
   sellerStatus: text("seller_status").notNull().default("unapproved"), // unapproved | approved | suspended
+  // Seller policy: minimum QC tier required for this seller to publish sellable listings.
+  // Default is permissive for Phase I demos.
+  minPublishQcTier: text("min_publish_qc_tier").notNull().default("Unverified"), // Unverified | Validated
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

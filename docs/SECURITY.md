@@ -35,6 +35,46 @@ Design principles:
 Future:
 - Add SSI/Web3 login as an additional credential linked to the same internal user.
 
+### SuperTokens specifics (Phase I)
+
+We use **SuperTokens** (self-hosted) for end-user authentication and sessions.
+
+Why:
+- secure, modern session management
+- self-hosted requirement
+- integrates cleanly with React + Express
+- allows us to keep marketplace policy (seller approval) in our DB
+
+Auth responsibilities split:
+
+**SuperTokens is responsible for**
+- user authentication (email/password or passwordless)
+- session creation/refresh/rotation
+- logout/revocation
+
+**Our app is responsible for**
+- marketplace authorization (role + sellerStatus)
+- seller applications and admin approvals
+- entitlements and downloads
+
+Local dev:
+- `docker-compose.yml` runs `postgres` + `supertokens`
+- start with:
+
+```bash
+docker compose up -d postgres supertokens
+```
+
+Express session verification:
+- `requireActorUserId` resolves identity via:
+  - SuperTokens session when enabled
+  - `DEV_AUTH_BYPASS=true` headers/query for dev UI
+  - `NODE_ENV=test` headers for tests
+- `requireApprovedSeller` enforces role + `sellerStatus=approved`.
+
+Agentic access:
+- For non-browser automation, we will add Personal Access Tokens (PATs): hashed, scoped, expiring, revocable.
+
 ---
 
 ## 3) Authorization
@@ -83,6 +123,11 @@ Download flow:
 3) Server returns either:
    - signed download token that proxies through server, OR
    - object storage signed URL (S3/GCS)
+
+Policy note (Phase I MVP):
+- Seller-owned artifacts are deletable only **pre-sale**.
+- Bundles with entitlements must remain available to buyers.
+- See the inlined ADR section in `docs/ARCHITECTURE.md`.
 
 Controls:
 - Short TTL on signed URLs/tokens

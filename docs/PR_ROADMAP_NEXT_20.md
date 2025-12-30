@@ -41,9 +41,7 @@ Deliverables:
 - `docs/SECURITY.md`
 - `docs/LOCAL_DEV_SETUP.md`
 - `docs/ARTIFACT_CONTRACT.md`
-- `docs/AUTH_SUPERTOKENS.md`
 - `docs/STORAGE.md`
-- `docs/INVESTOR_DEMO_RUNBOOK.md`
 - `.github/pull_request_template.md`
 - `docs/PR_ROADMAP_NEXT_20.md` (this file)
 
@@ -64,7 +62,7 @@ Goal: standardize runtime and adopt the staging-as-trunk strategy.
 Deliverables:
 - `.nvmrc` pinning Node
 - `package.json#engines` + `.npmrc engine-strict=true`
-- `docs/NODE_VERSIONING.md`
+- (now documented in `docs/LOCAL_DEV_SETUP.md`)
 - Updated `docs/DEVELOPMENT_WORKFLOW.md` to define `staging`/`main`
 
 Acceptance criteria:
@@ -375,6 +373,11 @@ Deliverables:
 - Resumable/multipart upload session endpoint (direct-to-object-storage)
 - Presigned download URL endpoint (optional)
 
+Implementation notes:
+- Start with pre-signed PUT uploads for MVP.
+- Enforce delete-only-pre-sale retention rules (see inlined ADRs in `docs/ARCHITECTURE.md`).
+- Prefer MinIO locally to exercise the S3 codepaths without requiring AWS credentials.
+
 ---
 
 ## PR 0022: Investor demo harness + runbook automation
@@ -382,9 +385,12 @@ Deliverables:
 Goal: reproducible investor demo.
 
 Deliverables:
-- `docs/INVESTOR_DEMO_RUNBOOK.md` finalized
+- Investor demo runbook finalized (now in `docs/LOCAL_DEV_SETUP.md`)
 - `npm run demo:seed` (admin + seller + buyer)
 - `npm run smoke` runs core happy-path APIs
+
+Note:
+- The investor demo runbook is now co-located in `docs/LOCAL_DEV_SETUP.md`.
 
 Acceptance criteria:
 - One command + runbook reproduces the demo.

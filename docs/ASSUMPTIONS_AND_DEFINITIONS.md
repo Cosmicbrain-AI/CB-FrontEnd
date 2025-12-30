@@ -65,6 +65,82 @@ The downloadable “product payload”.
 In Phase I, a bundle is a **single `.zip`** containing a standardized internal
 layout + manifest.
 
+---
+
+## Episodes, variations, and bundles (data model + UX direction)
+
+This section consolidates prior episode/bundle data-model guidance.
+
+### Current MVP reality (Phase I)
+
+- A Processing Run currently produces **one** logical episode.
+- That episode is represented by a canonical file:
+  - `runs/<runId>/dataset/episodes.json`
+- Marketplace “Episodes” UI must reflect this file (no synthetic placeholders).
+
+### Definitions (target)
+
+#### Episode
+
+An **Episode** is a single, replayable datapoint (trajectory) with associated metadata.
+
+Minimum fields:
+- `episodeId`
+- `index`
+- `durationSec`, `fps`, `frames`
+- tags: `skillTags`, `scene`
+- validations (per robot): IK success, violations, etc.
+
+#### Variation
+
+A **Variation** is a different rendering of the same underlying task intent, created by changing:
+- physical parameters (mass/friction/compliance)
+- camera intrinsics/extrinsics
+- appearance/lighting/background
+- sensor modality (RGB vs depth vs tactile)
+
+Variations typically produce additional episodes (or additional per-episode “views”).
+
+#### Bundle
+
+A **Bundle** is what buyers download. It should contain:
+- episode index (`dataset/episodes.json`)
+- artifacts referenced by the index
+- provenance (`inputs/metadata.json`, `qc/*`, etc.)
+
+### Recommended evolution (Phase II+)
+
+#### Data model direction
+
+To support “multiple episodes per listing” and “bundling across runs”, we will likely want:
+
+1) Episodes become first-class DB entities
+- `episodes` table keyed by `episodeId`
+- `episode_variants` table for per-variation assets
+
+2) Bundles reference many episodes
+- `bundle_items` join table `{ bundleId, episodeId, variantId? }`
+
+3) Listings reference bundles (already true)
+
+#### UX direction (seller flow)
+
+Seller workflow steps:
+1) Upload video (Raw Videos)
+2) Process → Run (Processing Runs)
+3) Inspect Run
+   - preview input + replay
+   - QC snapshot
+   - episode(s) produced
+4) Create Listing
+   - choose bundle contents (episodes/variations/raw)
+   - set title/price/tags
+
+Future: “Bundle Builder” UX:
+- Left rail: Runs / Episodes / Variations
+- Main: Bundle contents
+- Right: Quality + compatibility summary (robot coverage, QC tier distribution, totals)
+
 ### Listing
 A sellable marketplace product derived from a bundle.
 

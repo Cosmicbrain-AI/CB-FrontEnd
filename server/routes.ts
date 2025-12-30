@@ -34,6 +34,75 @@ import { generateBundleZip } from "./marketplace/bundler";
 import { makeEntitlementId, makeListingPublicId, makeOrderId } from "./marketplace/publicIds";
 import { runProcessor } from "./services/processor";
 import { analyzeVideo } from "./services/videoAnalysis";
+import {
+  CAPTURE_VIEWS,
+  PRIMARY_ROBOT_ID,
+  SCENES,
+  SKILL_TAG_IDS,
+  isKnownCaptureViewTag,
+  isKnownSceneTag,
+  isKnownSkillId,
+  isQcTierAtLeast,
+  slugifyForFilename,
+} from "@shared/taxonomy";
+import type { QcTier } from "@shared/marketplace";
+
+function validateListingForPublish(input: {
+  title: string;
+  description: string;
+  robotsSupported: unknown;
+  tags: unknown;
+  skills: unknown;
+}): { ok: true } | { ok: false; message: string } {
+  const title = String(input.title ?? "").trim();
+  if (title.length < 8) return { ok: false, message: "Title must be at least 8 characters." };
+  if (title.toLowerCase().startsWith("dataset ")) {
+    return { ok: false, message: "Title is too generic. Please provide a descriptive title." };
+  }
+  if (title.startsWith("G1 | Dataset |")) {
+    return { ok: false, message: "Title is still the auto-generated default. Please rename it to something descriptive." };
+  }
+
+  const description = String(input.description ?? "").trim();
+  if (description.length < 30) return { ok: false, message: "Description must be at least 30 characters." };
+
+  const robots = Array.isArray(input.robotsSupported) ? (input.robotsSupported as any[]) : [];
+  const robotIds = robots.map((r) => String(r)).filter(Boolean);
+  if (robotIds.length < 1) return { ok: false, message: "Select at least one supported robot." };
+  if (!robotIds.includes(PRIMARY_ROBOT_ID)) {
+    return { ok: false, message: `Phase I requires including the primary robot: ${PRIMARY_ROBOT_ID}.` };
+  }
+
+  const tags = Array.isArray(input.tags) ? (input.tags as any[]) : [];
+  const tagStrings = tags.map((t) => String(t)).filter(Boolean);
+  const hasView = tagStrings.some((t) => isKnownCaptureViewTag(t));
+  if (!hasView) {
+    return {
+      ok: false,
+      message: `Select a capture view tag (${CAPTURE_VIEWS.join(", ")}).`,
+    };
+  }
+  const hasScene = tagStrings.some((t) => isKnownSceneTag(t));
+  if (!hasScene) {
+    return {
+      ok: false,
+      message: `Select a scene tag (${SCENES.join(", ")}).`,
+    };
+  }
+
+  const skills = Array.isArray(input.skills) ? (input.skills as any[]) : [];
+  const skillIds = skills.map((s) => String(s)).filter(Boolean);
+  if (skillIds.length < 1) return { ok: false, message: "Select at least one skill tag." };
+  const unknownSkill = skillIds.find((id) => !isKnownSkillId(id));
+  if (unknownSkill) {
+    return {
+      ok: false,
+      message: `Unknown skill tag: ${unknownSkill}. Allowed: ${SKILL_TAG_IDS.join(", ")}`,
+    };
+  }
+
+  return { ok: true };
+}
 
 function guessVideoContentTypeFromPath(p: string): string {
   const ext = path.extname(p).toLowerCase();
@@ -194,6 +263,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             userId: user.supertokensUserId,
             role: user.role,
             sellerStatus: user.sellerStatus,
+            minPublishQcTier: (user as any).minPublishQcTier ?? "Unverified",
             email: user.email,
           });
         } catch (error) {
@@ -226,6 +296,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       userId: user.supertokensUserId,
       role: user.role,
       sellerStatus: user.sellerStatus,
+      minPublishQcTier: (user as any).minPublishQcTier ?? "Unverified",
       email: user.email,
     });
   });
@@ -286,6 +357,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await requireAdminActor(req, res);
       const applications = await storage.listSellerApplications();
       return res.json(applications);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Admin: set a seller's publish policy (minimum QC tier)
+  app.post("/api/admin/sellers/:sellerUserId/publish-policy", async (req, res) => {
+    try {
+      await requireAdminActor(req, res);
+      const sellerUserId = String(req.params.sellerUserId ?? "");
+      if (!sellerUserId) return res.status(400).json({ message: "Invalid seller id" });
+
+      const minQcTierRaw = String(req.body?.minPublishQcTier ?? "");
+      const minPublishQcTier: QcTier = minQcTierRaw === "Validated" ? "Validated" : "Unverified";
+
+      const updatedUser = await storage.updateUserAuthorizationBySuperTokensId({
+        supertokensUserId: sellerUserId,
+        minPublishQcTier,
+      });
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "seller_publish_policy_updated",
+        subjectType: "seller",
+        subjectId: sellerUserId,
+        properties: { minPublishQcTier },
+      });
+
+      return res.json({ user: updatedUser });
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
@@ -671,21 +773,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const publicId = makeListingPublicId("ds");
+
+      const sourceVideo = await storage.getVideo(run.sourceVideoId);
+
+      // Minimal "smart default" tags:
+      // - POV is the most common in this MVP
+      // - scene is best-effort inferred from filename
+      const inferredScene = (() => {
+        const base = String(sourceVideo?.originalName ?? "").toLowerCase();
+        if (base.includes("kitchen")) return "kitchen";
+        if (base.includes("warehouse")) return "warehouse";
+        if (base.includes("factory")) return "factory";
+        if (base.includes("lab")) return "lab";
+        if (base.includes("bench") || base.includes("workbench")) return "workbench";
+        return "other";
+      })();
+
+      const defaultTags = Array.from(new Set(["pov", inferredScene]));
+
       const listing = await storage.createListing({
         publicId,
         sellerUserId,
         bundleId: bundle.id,
         kind: "dataset",
         status: "draft",
-        title: req.body.title ?? `Dataset ${publicId}`,
+        // Require sellers to name things well; we will enforce on publish.
+        // For drafts, still seed a helpful default derived from file name.
+        title: req.body.title ?? `G1 | Dataset | ${slugifyForFilename(sourceVideo?.originalName ?? publicId)}`,
         subtitle: req.body.subtitle ?? "Video → supervision bundle",
         description: req.body.description ?? "Phase I listing draft.",
         priceCents: req.body.priceCents ?? 0,
         currency: "USD",
         qcTier: run.qcTier,
         includeOriginalVideo: req.body.includeOriginalVideo ?? true,
-        robotsSupported: req.body.robotsSupported ?? ["g1"],
-        tags: req.body.tags ?? ["pov"],
+        robotsSupported: req.body.robotsSupported ?? [PRIMARY_ROBOT_ID],
+        tags: req.body.tags ?? defaultTags,
         skills: req.body.skills ?? [],
         thumbnailKey: req.body.thumbnailKey ?? "Robot_cutting_onions_chef_7f1761b6",
         datasetVersion: bundle.version,
@@ -693,7 +815,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Ensure the bundle manifest + zip use the final listing publicId.
       // This keeps `/api/marketplace/listings/:id/bundle` consistent.
-      const sourceVideo = await storage.getVideo(run.sourceVideoId);
       const regen = await generateBundleZip({
         runId: run.runId,
         listingId: listing.publicId,
@@ -754,6 +875,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { sellerUserId } = await requireApprovedSeller(req, res);
       const existing = await storage.getListingByPublicId(req.params.publicId);
       if (!existing || existing.sellerUserId !== sellerUserId) return res.status(404).json({ message: "Not found" });
+
+      // Enforce minimum metadata requirements (title/description/robot/tags/skills)
+      const validation = validateListingForPublish({
+        title: existing.title,
+        description: existing.description,
+        robotsSupported: existing.robotsSupported,
+        tags: existing.tags,
+        skills: existing.skills,
+      });
+      if (!validation.ok) {
+        return res.status(400).json({ message: validation.message });
+      }
+
+      // Enforce per-seller publish policy.
+      const seller = await storage.getUserBySuperTokensId(sellerUserId);
+      const minTier: QcTier = (seller as any)?.minPublishQcTier === "Validated" ? "Validated" : "Unverified";
+      const listingTier: QcTier = existing.qcTier === "Validated" ? "Validated" : "Unverified";
+      if (!isQcTierAtLeast(listingTier, minTier)) {
+        return res.status(403).json({
+          message: `Seller policy requires QC tier >= ${minTier}. This listing is ${listingTier}.`,
+        });
+      }
 
       const updated = await storage.updateListingById(existing.id, { status: "published" } as any);
       return res.json({ listing: updated });
@@ -944,7 +1087,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!fs.existsSync(abs)) {
         return res.status(404).json({ message: "File not found" });
       }
-      return res.download(abs, `${listing?.publicId ?? "bundle"}.zip`);
+
+      const titleSlug = listing?.title ? slugifyForFilename(listing.title) : "bundle";
+      const downloadName = listing
+        ? `${listing.publicId}__${titleSlug}__${listing.datasetVersion}.zip`
+        : `${titleSlug}.zip`;
+
+      return res.download(abs, downloadName);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });

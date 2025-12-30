@@ -53,6 +53,42 @@ Notes:
 
 ---
 
+## Dependency and vulnerability policy
+
+This repo is a marketplace that will handle large data and payments.
+We treat dependency hygiene as a first-class operational requirement.
+
+TL;DR:
+- Do **not** blindly run `npm audit fix --force`.
+- Do fix high/critical issues quickly, but only via a tested PR.
+- The lockfile (`package-lock.json`) is the build source of truth.
+
+Why not blindly auto-fix?
+- `npm audit fix --force` can introduce breaking upgrades and change runtime behavior silently.
+
+Our rule: **every dependency change is a PR with a test plan**.
+
+Best practice process:
+1) Classify vulnerabilities (Critical/High vs Moderate/Low)
+2) Prefer minimal, targeted upgrades (upgrade the direct dependency pulling the vulnerable transitive)
+3) Verify locally:
+
+```bash
+source ~/.nvm/nvm.sh
+nvm use
+npm ci
+npm run check
+npm run test
+npm run smoke
+```
+
+4) Track baseline per milestone:
+- record `npm audit` summary
+- record what was fixed
+- record what is deferred + rationale
+
+---
+
 ## Task → branch → PR lifecycle
 
 ### 1) Define the task (PR scope)

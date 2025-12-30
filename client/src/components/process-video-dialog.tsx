@@ -75,6 +75,23 @@ export function ProcessVideoDialog({ open, onOpenChange, videoId, videoName }: P
   const [includeOriginalVideo, setIncludeOriginalVideo] = useState(true);
   const [notes, setNotes] = useState("");
 
+  // Calibration (Phase I UX)
+  // We support both auto and seller-provided camera calibration.
+  // The chosen mode + payload are persisted into `processingJobs.parameters` and copied into run artifacts:
+  // - runs/<runId>/calibration/tier.json
+  // - runs/<runId>/calibration/intrinsics.json
+  // - runs/<runId>/calibration/extrinsics.json
+  const [calibrationMode, setCalibrationMode] = useState<"auto" | "provided">("auto");
+  const [intrinsicsJson, setIntrinsicsJson] = useState("{");
+  const [extrinsicsJson, setExtrinsicsJson] = useState("{");
+
+  // Retarget + action generation
+  const [retargetPolicy, setRetargetPolicy] = useState<"mano_to_ee_v1" | "contact_aware_v0">("mano_to_ee_v1");
+  const [actionGenerationMode, setActionGenerationMode] = useState<"ik_only" | "learned_policy">("ik_only");
+
+  // Variations / synthetic expansion
+  const [variationCount, setVariationCount] = useState<number>(0);
+
   // Initialize defaults once per open cycle.
   useEffect(() => {
     if (!open) {
@@ -84,10 +101,43 @@ export function ProcessVideoDialog({ open, onOpenChange, videoId, videoName }: P
     if (didInitRef.current) return;
     didInitRef.current = true;
     setFps(suggestedFps);
+    // Keep placeholders minimal; user can paste real JSON when needed.
+    setIntrinsicsJson("{\n  \"fx\": 0,\n  \"fy\": 0,\n  \"cx\": 0,\n  \"cy\": 0,\n  \"distortion\": []\n}");
+    setExtrinsicsJson("{\n  \"T_world_camera\": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]\n}");
   }, [open, suggestedFps]);
+
+  const estimatedCompute = useMemo(() => {
+    // Heuristic placeholder used only for UX. Real metering happens server-side.
+    const poseFactor = poseModel === "heavy" ? 8 : poseModel === "full" ? 3 : 1;
+    const actionFactor = actionGenerationMode === "learned_policy" ? 6 : 1;
+    const variationFactor = 1 + Math.max(0, variationCount) * 0.5;
+    const base = 0.5; // base GPU-min estimate
+    const gpuMin = base * poseFactor * actionFactor * variationFactor;
+    return {
+      gpuMin: Math.round(gpuMin * 10) / 10,
+      isHeavy: poseModel === "heavy" || actionGenerationMode === "learned_policy" || variationCount >= 5,
+    };
+  }, [poseModel, actionGenerationMode, variationCount]);
 
   const processMutation = useMutation({
     mutationFn: async () => {
+      let parsedIntrinsics: any = null;
+      let parsedExtrinsics: any = null;
+
+      if (mode === "advanced" && calibrationMode === "provided") {
+        try {
+          parsedIntrinsics = JSON.parse(intrinsicsJson);
+        } catch {
+          throw new Error("Invalid intrinsics JSON");
+        }
+
+        try {
+          parsedExtrinsics = JSON.parse(extrinsicsJson);
+        } catch {
+          throw new Error("Invalid extrinsics JSON");
+        }
+      }
+
       const parameters =
         mode === "simple"
           ? {
@@ -108,6 +158,27 @@ export function ProcessVideoDialog({ open, onOpenChange, videoId, videoName }: P
               includeOriginalVideo,
               notes,
               analysis,
+              calibration:
+                calibrationMode === "auto"
+                  ? { mode: "auto" }
+                  : {
+                      mode: "provided",
+                      intrinsics: parsedIntrinsics,
+                      extrinsics: parsedExtrinsics,
+                    },
+              retarget: {
+                policy: retargetPolicy,
+              },
+              actionGeneration: {
+                mode: actionGenerationMode,
+              },
+              variations: {
+                count: variationCount,
+              },
+              costEstimate: {
+                gpuMinutes: estimatedCompute.gpuMin,
+                note: "Client-side estimate only; actual metering happens server-side.",
+              },
             };
 
       await apiRequest("POST", "/api/jobs/synthetic", {
@@ -229,6 +300,9 @@ export function ProcessVideoDialog({ open, onOpenChange, videoId, videoName }: P
                     <SelectItem value="heavy">Heavy (slow)</SelectItem>
                   </SelectContent>
                 </Select>
+                <div className="text-xs text-muted-foreground">
+                  Heavier models are more accurate but can take significant GPU time.
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -243,6 +317,98 @@ export function ProcessVideoDialog({ open, onOpenChange, videoId, videoName }: P
                     Include original video in bundle.zip
                   </Label>
                 </div>
+              </div>
+
+              <div className="space-y-2 md:col-span-2">
+                <Label>Calibration</Label>
+                <RadioGroup
+                  value={calibrationMode}
+                  onValueChange={(v) => setCalibrationMode(v as any)}
+                  className="grid grid-cols-2 gap-3"
+                >
+                  <label className="flex items-center gap-2 rounded border p-3">
+                    <RadioGroupItem value="auto" />
+                    <div>
+                      <div className="text-sm font-medium">Auto</div>
+                      <div className="text-xs text-muted-foreground">Infer intrinsics/extrinsics when possible.</div>
+                    </div>
+                  </label>
+                  <label className="flex items-center gap-2 rounded border p-3">
+                    <RadioGroupItem value="provided" />
+                    <div>
+                      <div className="text-sm font-medium">Provided</div>
+                      <div className="text-xs text-muted-foreground">Paste camera intrinsics/extrinsics JSON.</div>
+                    </div>
+                  </label>
+                </RadioGroup>
+
+                {calibrationMode === "provided" ? (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Intrinsics JSON</Label>
+                      <Textarea
+                        value={intrinsicsJson}
+                        onChange={(e) => setIntrinsicsJson(e.target.value)}
+                        className="min-h-[140px] font-mono text-xs"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Extrinsics JSON</Label>
+                      <Textarea
+                        value={extrinsicsJson}
+                        onChange={(e) => setExtrinsicsJson(e.target.value)}
+                        className="min-h-[140px] font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="space-y-2">
+                <Label>Retarget policy</Label>
+                <Select value={retargetPolicy} onValueChange={(v) => setRetargetPolicy(v as any)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="mano_to_ee_v1">MANO → End-effector intent (v1)</SelectItem>
+                    <SelectItem value="contact_aware_v0">Contact-aware retarget (v0, experimental)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Action generation</Label>
+                <Select value={actionGenerationMode} onValueChange={(v) => setActionGenerationMode(v as any)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ik_only">IK only</SelectItem>
+                    <SelectItem value="learned_policy">Learned policy (GPU-heavy)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Variations</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(variationCount)}
+                  onChange={(e) => setVariationCount(Math.max(0, Number(e.target.value) || 0))}
+                />
+                <div className="text-xs text-muted-foreground">0 disables synthetic variation generation.</div>
+              </div>
+
+              <div className="space-y-1 md:col-span-2 rounded border p-3">
+                <div className="text-sm font-medium">Estimated compute</div>
+                <div className="text-sm text-muted-foreground">~{estimatedCompute.gpuMin} GPU-min</div>
+                {estimatedCompute.isHeavy ? (
+                  <div className="text-xs text-muted-foreground">
+                    This configuration can take significant GPU time. In production this may consume credits or incur cost.
+                  </div>
+                ) : null}
               </div>
 
               <div className="space-y-2 md:col-span-2">

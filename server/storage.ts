@@ -50,6 +50,7 @@ export interface IStorage {
     supertokensUserId: string;
     role?: "buyer" | "seller" | "admin";
     sellerStatus?: "unapproved" | "approved" | "suspended";
+    minPublishQcTier?: "Unverified" | "Validated";
   }): Promise<User>;
 
   // Seller application operations
@@ -230,6 +231,7 @@ export class MemStorage implements IStorage {
       const updated: User = {
         ...existing,
         email: insertUser.email ?? existing.email,
+        minPublishQcTier: (insertUser as any).minPublishQcTier ?? (existing as any).minPublishQcTier ?? "Unverified",
         updatedAt: now,
       };
       this.users.set(insertUser.supertokensUserId, updated);
@@ -244,6 +246,7 @@ export class MemStorage implements IStorage {
       email: insertUser.email ?? null,
       role: insertUser.role ?? "buyer",
       sellerStatus: insertUser.sellerStatus ?? "unapproved",
+      minPublishQcTier: (insertUser as any).minPublishQcTier ?? "Unverified",
       createdAt: now,
       updatedAt: now,
     };
@@ -259,6 +262,7 @@ export class MemStorage implements IStorage {
     supertokensUserId: string;
     role?: "buyer" | "seller" | "admin";
     sellerStatus?: "unapproved" | "approved" | "suspended";
+    minPublishQcTier?: "Unverified" | "Validated";
   }): Promise<User> {
     const now = new Date();
     const existing = this.users.get(input.supertokensUserId);
@@ -270,6 +274,7 @@ export class MemStorage implements IStorage {
         email: null,
         role: "buyer",
         sellerStatus: "unapproved",
+        minPublishQcTier: "Unverified",
         createdAt: now,
         updatedAt: now,
       } satisfies User);
@@ -278,6 +283,7 @@ export class MemStorage implements IStorage {
       ...base,
       role: input.role ?? base.role,
       sellerStatus: input.sellerStatus ?? base.sellerStatus,
+      minPublishQcTier: input.minPublishQcTier ?? (base as any).minPublishQcTier ?? "Unverified",
       updatedAt: now,
     };
 
@@ -614,6 +620,7 @@ export class DbStorage implements IStorage {
         email: insertUser.email ?? null,
         role: insertUser.role ?? "buyer",
         sellerStatus: insertUser.sellerStatus ?? "unapproved",
+        minPublishQcTier: (insertUser as any).minPublishQcTier ?? "Unverified",
         updatedAt: new Date(),
       })
       .onConflictDoUpdate({
@@ -642,6 +649,7 @@ export class DbStorage implements IStorage {
     supertokensUserId: string;
     role?: "buyer" | "seller" | "admin";
     sellerStatus?: "unapproved" | "approved" | "suspended";
+    minPublishQcTier?: "Unverified" | "Validated";
   }): Promise<User> {
     const db = getDb();
     const now = new Date();
@@ -651,6 +659,7 @@ export class DbStorage implements IStorage {
       .set({
         ...(input.role === undefined ? {} : { role: input.role }),
         ...(input.sellerStatus === undefined ? {} : { sellerStatus: input.sellerStatus }),
+        ...(input.minPublishQcTier === undefined ? {} : { minPublishQcTier: input.minPublishQcTier }),
         updatedAt: now,
       })
       .where(eq(users.supertokensUserId, input.supertokensUserId))
@@ -661,6 +670,7 @@ export class DbStorage implements IStorage {
         supertokensUserId: input.supertokensUserId,
         role: input.role ?? "buyer",
         sellerStatus: input.sellerStatus ?? "unapproved",
+        minPublishQcTier: input.minPublishQcTier ?? "Unverified",
       });
     }
 

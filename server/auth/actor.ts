@@ -53,6 +53,7 @@ export async function requireActorUserId(req: Request, res: Response): Promise<s
       supertokensUserId: testUserId,
       role,
       sellerStatus: role === "seller" || role === "admin" ? "approved" : "unapproved",
+      minPublishQcTier: "Unverified",
     });
     return testUserId;
   }

@@ -137,13 +137,16 @@ describe("Phase I: Supplier-to-Buyer Loop", () => {
       .set(sellerAuth)
       .send({
         runId,
-        title: "Test Listing",
+        title: "G1 | Pick & place | kitchen | pov | integration_test",
         priceCents: 1000,
-        description: "Integration test listing",
+        description: "Integration test listing with enough detail to satisfy publish requirements.",
+        robotsSupported: ["g1"],
+        tags: ["pov", "kitchen"],
+        skills: ["pick_place"],
       });
 
     expect(res.status).toBe(200);
-    expect(res.body.listing.title).toBe("Test Listing");
+    expect(res.body.listing.title).toBe("G1 | Pick & place | kitchen | pov | integration_test");
     publicListingId = res.body.listing.publicId;
   });
 
@@ -162,7 +165,7 @@ describe("Phase I: Supplier-to-Buyer Loop", () => {
       .set(buyerAuth); // Optional, public endpoint
 
     expect(res.status).toBe(200);
-    expect(res.body.listing.title).toBe("Test Listing");
+    expect(res.body.listing.title).toBe("G1 | Pick & place | kitchen | pov | integration_test");
   });
 
   test("6b. Listing episodes reflect the bundle (not synthetic placeholders)", async () => {
