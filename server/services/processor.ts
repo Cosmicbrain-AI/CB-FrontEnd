@@ -5,8 +5,16 @@ import { nanoid } from "nanoid";
 import { generateBundleZip } from "../marketplace/bundler";
 import type { EpisodeIndexFile, EpisodeSummary } from "@shared/marketplace";
 import { storage } from "../storage";
+import { getBlobStore } from "../blobstore";
+import { getBlobStoreEnv } from "../blobstore/env";
 import { analyzeVideo } from "./videoAnalysis";
 import { transcodeToMp4 } from "./videoTranscode";
+
+function safeBundleObjectKey(input: { ownerUserId: string; bundleId: number }): string {
+  // Canonical location for bundles in object storage.
+  // NOTE: Do not include user-provided filenames in blob keys.
+  return `tenants/${input.ownerUserId}/bundles/${input.bundleId}/bundle.zip`;
+}
 
 export type PipelineJobConfig = {
   jobId: number;
@@ -264,13 +272,24 @@ export async function runProcessor(config: PipelineJobConfig) {
     sourceVideoPathOnDisk: inputDest,
   });
 
-  await storage.createBundle({
+  // Create the DB row first so we have a stable bundleId for canonical object keys.
+  const createdBundle = await storage.createBundle({
     runId: run.id,
     version: "v0.1.0",
     manifest: bundleGen.manifest,
     bundlePath: `runs/${runId}/bundle/bundle.zip`,
+    blobKey: null,
     totalBytes: bundleGen.manifest.totalBytes,
   });
+
+  const blobEnv = getBlobStoreEnv();
+  if (blobEnv.backend === "s3") {
+    const blobStore = getBlobStore();
+    const blobKey = safeBundleObjectKey({ ownerUserId, bundleId: createdBundle.id });
+    const body = fs.readFileSync(bundleGen.bundleZipPath);
+    await blobStore.putObject({ key: blobKey, body, contentType: "application/zip" });
+    await storage.updateBundleById(createdBundle.id, { blobKey } as any);
+  }
 
   console.log(`[Processor] Completed run ${runId}`);
   return { runId, listingId, tags };

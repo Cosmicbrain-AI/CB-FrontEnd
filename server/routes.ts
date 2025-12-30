@@ -6,10 +6,13 @@ import { getErrorMessage } from "./errors";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { getBlobStore } from "./blobstore";
+import { getBlobStoreEnv } from "./blobstore/env";
 import {
   insertProcessingJobSchema,
   insertSellerApplicationSchema,
   insertVideoSchema,
+  updateVideoSchema,
 } from "@shared/schema";
 import Session from "supertokens-node/recipe/session";
 import { isSuperTokensEnabled } from "./auth/supertokens";
@@ -46,6 +49,19 @@ import {
   slugifyForFilename,
 } from "@shared/taxonomy";
 import type { QcTier } from "@shared/marketplace";
+
+function isBlobBackendS3(): boolean {
+  return getBlobStoreEnv().backend === "s3";
+}
+
+function safeVideoObjectKey(input: { sellerUserId: string; videoId: number }): string {
+  // Keep keys deterministic and free of user-provided filenames.
+  return `tenants/${input.sellerUserId}/uploads/${input.videoId}/original.mp4`;
+}
+
+function safeBundleObjectKey(input: { sellerUserId: string; bundleId: number }): string {
+  return `tenants/${input.sellerUserId}/bundles/${input.bundleId}/bundle.zip`;
+}
 
 function validateListingForPublish(input: {
   title: string;
@@ -199,6 +215,129 @@ const upload = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   await ensureMarketplaceSeeded();
+
+  // Seller: presign an upload to S3/MinIO (direct browser PUT)
+  app.post("/api/seller/uploads/presign", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+
+      if (!isBlobBackendS3()) {
+        return res.status(409).json({ message: "Blob backend is not S3; use multipart upload endpoint instead." });
+      }
+
+      const filename = String(req.body?.filename ?? "original.mp4");
+      const contentTypeRaw = String(req.body?.contentType ?? "application/octet-stream");
+      const sizeBytesRaw = Number(req.body?.sizeBytes ?? 0);
+      const sizeBytes = Number.isFinite(sizeBytesRaw) && sizeBytesRaw > 0 ? sizeBytesRaw : null;
+
+      // Create a DB row first so we have a stable videoId for deterministic object keying.
+      const insert = insertVideoSchema.safeParse({
+        ownerUserId: sellerUserId,
+        // We don't trust user filenames for storage keys; keep them only as metadata.
+        filename: "original.mp4",
+        originalName: filename,
+        size: sizeBytes ?? 0,
+        mimetype: contentTypeRaw,
+        path: null,
+        blobKey: null,
+      });
+      if (!insert.success) {
+        return res.status(400).json({ message: "Invalid upload request", errors: insert.error.issues });
+      }
+
+      const video = await storage.createVideo(insert.data);
+
+      const key = safeVideoObjectKey({ sellerUserId, videoId: video.id });
+      const blobStore = getBlobStore();
+      const putUrl = await blobStore.getSignedPutUrl({
+        key,
+        expiresInSeconds: 60 * 10,
+        contentType: contentTypeRaw,
+      });
+
+      // Persist the planned key immediately (idempotency + easier debugging).
+      await storage.updateVideoById(video.id, { blobKey: key } as any);
+
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      return res.json({ videoId: video.id, key, putUrl, expiresAt });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: complete an upload (server HEADs object, finalizes DB state)
+  app.post("/api/seller/uploads/complete", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+
+      if (!isBlobBackendS3()) {
+        return res.status(409).json({ message: "Blob backend is not S3; use multipart upload endpoint instead." });
+      }
+
+      const videoId = Number(req.body?.videoId);
+      if (!Number.isFinite(videoId)) {
+        return res.status(400).json({ message: "Invalid videoId" });
+      }
+
+      const existing = await storage.getVideo(videoId);
+      if (!existing || existing.ownerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const blobKey = existing.blobKey ?? safeVideoObjectKey({ sellerUserId, videoId });
+      const blobStore = getBlobStore();
+      const head = await blobStore.headObject(blobKey);
+      if (!head.exists) {
+        return res.status(409).json({ message: "Uploaded object not found (did PUT succeed?)" });
+      }
+
+      // For now we keep a local cached copy under uploads/ so the rest of the pipeline (ffprobe/ffmpeg)
+      // keeps working without refactoring the processor. This is still MinIO-first: the system-of-record
+      // for the raw upload is object storage; local is a cache.
+      const uploadsDir = path.join(process.cwd(), "uploads");
+      fs.mkdirSync(uploadsDir, { recursive: true });
+      const cacheFilename = `upload-${videoId}.mp4`;
+      const cacheAbs = path.join(uploadsDir, cacheFilename);
+      const cacheRel = path.relative(process.cwd(), cacheAbs);
+
+      // Only download if we don't have it.
+      if (!fs.existsSync(cacheAbs)) {
+        const buf = await blobStore.getObjectBuffer(blobKey);
+        fs.writeFileSync(cacheAbs, buf);
+      }
+
+      const patch = updateVideoSchema.safeParse({
+        path: cacheRel,
+        blobKey,
+        size: head.size ?? existing.size,
+        mimetype: head.contentType ?? existing.mimetype,
+      });
+      if (!patch.success) {
+        return res.status(400).json({ message: "Invalid video update", errors: patch.error.issues });
+      }
+
+      const updated = await storage.updateVideoById(videoId, patch.data as any);
+
+      await trackEvent({
+        req,
+        res,
+        eventName: "upload_completed",
+        subjectType: "video",
+        subjectId: String(videoId),
+        properties: {
+          blobKey,
+          size: head.size,
+          contentType: head.contentType,
+        },
+      });
+
+      return res.json({ video: updated, head });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
 
   // Health (used by smoke tests and hosting readiness checks)
   app.get("/api/healthz", (_req, res) => {
@@ -511,6 +650,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Not found" });
       }
 
+      // Phase II: if blob-backed, we will return a signed URL instead of streaming.
+      // For now, support local disk only.
+      if (!video.path) {
+        return res.status(409).json({ message: "Video is stored in object storage; direct streaming is not available yet." });
+      }
+
       const abs = path.join(process.cwd(), video.path);
       if (!fs.existsSync(abs)) {
         return res.status(404).json({ message: "File not found" });
@@ -536,6 +681,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const video = await storage.getVideo(videoId);
       if (!video || video.ownerUserId !== sellerUserId) {
         return res.status(404).json({ message: "Not found" });
+      }
+
+      if (!video.path) {
+        return res.status(409).json({ message: "Video is stored in object storage; analysis is not available yet." });
       }
 
       const abs = path.join(process.cwd(), video.path);
@@ -823,6 +972,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         sourceVideoPathOnDisk: sourceVideo?.path ?? null,
       });
 
+      // If running with MinIO/S3 enabled, re-upload the bundle zip so downloads
+      // reflect the latest listing settings (e.g., includeOriginalVideo).
+      const blobEnv = getBlobStoreEnv();
+      if (blobEnv.backend === "s3") {
+        const blobStore = getBlobStore();
+        const key = bundle.blobKey ?? safeBundleObjectKey({ sellerUserId, bundleId: bundle.id });
+        const body = fs.readFileSync(regen.bundleZipPath);
+        await blobStore.putObject({ key, body, contentType: "application/zip" });
+        await storage.updateBundleById(bundle.id, { blobKey: key });
+      }
+
       await storage.updateBundleById(bundle.id, {
         manifest: regen.manifest as any,
         totalBytes: regen.manifest.totalBytes,
@@ -1050,6 +1210,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const bundle = await storage.getBundle(ent.bundleId);
       if (!bundle) return res.status(500).json({ message: "Bundle missing" });
 
+      // If bundle is stored in object storage, return a signed GET URL.
+      if (isBlobBackendS3() && bundle.blobKey) {
+        const blobStore = getBlobStore();
+        const listing = await storage.getListingById(ent.listingId);
+        const titleSlug = listing?.title ? slugifyForFilename(listing.title) : "bundle";
+        const downloadName = listing
+          ? `${listing.publicId}__${titleSlug}__${listing.datasetVersion}.zip`
+          : `${titleSlug}.zip`;
+
+        const url = await blobStore.getSignedGetUrl({
+          key: bundle.blobKey,
+          expiresInSeconds: 60 * 10,
+          responseContentType: "application/zip",
+          responseContentDisposition: `attachment; filename=\"${downloadName}\"`,
+        });
+        return res.json({ url });
+      }
+
       // Local dev: return a direct API download route.
       return res.json({ url: `/api/downloads/${ent.entitlementId}` });
     } catch (error) {
@@ -1081,6 +1259,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           subjectId: listing.publicId,
           properties: { listingId: listing.publicId, entitlementId: ent.entitlementId },
         });
+      }
+
+      if (!bundle.bundlePath) {
+        return res.status(409).json({ message: "Bundle is stored in object storage; use signed-download instead." });
       }
 
       const abs = path.join(process.cwd(), bundle.bundlePath);
@@ -1321,7 +1503,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Delete file from disk
-      if (fs.existsSync(video.path)) {
+      if (video.path && fs.existsSync(video.path)) {
         fs.unlinkSync(video.path);
       }
 
@@ -1465,7 +1647,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const job = await storage.getProcessingJob(jobId);
         if (job && job.ownerUserId) {
           const video = await storage.getVideo(job.videoId);
-          if (video) {
+          if (video && video.path) {
             await runProcessor({
               jobId: job.id,
               sourceVideoPath: path.join(process.cwd(), video.path), // video.path is relative "uploads/..."
@@ -1527,7 +1709,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const job = await storage.getProcessingJob(jobId);
         if (job && job.ownerUserId) {
           const video = await storage.getVideo(job.videoId);
-          if (video) {
+          if (video && video.path) {
             await runProcessor({
               jobId: job.id,
               sourceVideoPath: path.join(process.cwd(), video.path),

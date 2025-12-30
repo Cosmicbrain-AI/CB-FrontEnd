@@ -34,6 +34,10 @@ services:
       # Override by editing this compose file or using an env-file when needed.
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
+      # Allow browser-based uploads to pre-signed URLs during local dev.
+      # This is a MinIO-level setting (not bucket-specific) and is sufficient for our demo.
+      # NOTE: Local dev only; do not copy to production.
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:3000
     command: server /data --console-address ":9001"
     ports:
       - "9000:9000"
@@ -52,16 +56,18 @@ services:
       MINIO_ROOT_PASSWORD: minioadmin
       S3_BUCKET: cb-dev
     entrypoint: ["/bin/sh", "-c"]
-    command: >-
-      "
-      until (mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\") do
-        echo 'waiting for minio...';
-        sleep 1;
-      done;
+    command:
+      - |
+        set -e
 
-      mc mb --ignore-existing local/\"$$S3_BUCKET\";
-      echo 'minio bucket ready';
-      "
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do
+          echo 'waiting for minio...'
+          sleep 1
+        done
+
+        mc mb --ignore-existing local/"$$S3_BUCKET"
+
+        echo 'minio bucket ready'
 
 volumes:
   cb_postgres_data:

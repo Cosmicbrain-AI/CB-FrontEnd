@@ -76,6 +76,14 @@ export class LocalBlobStore implements BlobStore {
     throw new Error("LocalBlobStore does not support signed URLs; use multipart/form-data upload in dev.");
   }
 
+  async getObjectBuffer(key: string): Promise<Buffer> {
+    const abs = safeLocalKeyToAbsPath(key);
+    if (!fs.existsSync(abs)) {
+      throw new Error(`Blob not found: ${key}`);
+    }
+    return fs.readFileSync(abs);
+  }
+
   async deleteObject(key: string): Promise<void> {
     const abs = safeLocalKeyToAbsPath(key);
     if (fs.existsSync(abs)) fs.unlinkSync(abs);

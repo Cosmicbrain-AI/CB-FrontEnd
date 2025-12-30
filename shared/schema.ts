@@ -76,7 +76,10 @@ export const videos = pgTable("videos", {
   originalName: text("original_name").notNull(),
   size: integer("size").notNull(),
   mimetype: text("mimetype").notNull(),
-  path: text("path").notNull(),
+  // Local filesystem path (Phase I). In S3/MinIO mode this may be null.
+  path: text("path"),
+  // S3/MinIO object key (Phase II). In local mode this may be null.
+  blobKey: text("blob_key"),
   uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
 });
 
@@ -111,7 +114,10 @@ export const bundles = pgTable("bundles", {
   runId: integer("run_id").references(() => processingRuns.id).notNull(),
   version: text("version").notNull(),
   manifest: jsonb("manifest").notNull(),
-  bundlePath: text("bundle_path").notNull(),
+  // Local filesystem path to bundle.zip (Phase I). In S3/MinIO mode this may be null.
+  bundlePath: text("bundle_path"),
+  // S3/MinIO object key to bundle.zip (Phase II). In local mode this may be null.
+  blobKey: text("blob_key"),
   totalBytes: integer("total_bytes").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -198,6 +204,11 @@ export const insertVideoSchema = createInsertSchema(videos).omit({
   uploadedAt: true,
 });
 
+export const updateVideoSchema = createInsertSchema(videos).partial().omit({
+  id: true,
+  uploadedAt: true,
+});
+
 export const insertProcessingJobSchema = createInsertSchema(processingJobs).omit({
   id: true,
   createdAt: true,
@@ -253,6 +264,7 @@ export type InsertSellerApplication = z.infer<typeof insertSellerApplicationSche
 
 export type Video = typeof videos.$inferSelect;
 export type InsertVideo = z.infer<typeof insertVideoSchema>;
+export type UpdateVideo = z.infer<typeof updateVideoSchema>;
 export type ProcessingJob = typeof processingJobs.$inferSelect;
 export type InsertProcessingJob = z.infer<typeof insertProcessingJobSchema>;
 export type SyntheticVariation = typeof syntheticVariations.$inferSelect;

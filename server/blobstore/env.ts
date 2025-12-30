@@ -31,12 +31,16 @@ export function getBlobStoreEnv(): BlobStoreEnv {
   const backend = blobBackendSchema.safeParse(process.env.BLOB_BACKEND ?? "local");
   const resolvedBackend: BlobBackend = backend.success ? backend.data : "local";
 
+  // MinIO sets CORS via env vars rather than per-bucket config in some versions.
+  // We can still use AWS-style signing as long as we force path-style and set the endpoint.
+  // For local dev, we default to the cb-dev bucket if none is provided.
+  const defaultBucket = resolvedBackend === "s3" ? "cb-dev" : null;
+
   return {
     backend: resolvedBackend,
-    bucket: process.env.S3_BUCKET ? String(process.env.S3_BUCKET) : null,
+    bucket: process.env.S3_BUCKET ? String(process.env.S3_BUCKET) : defaultBucket,
     region: process.env.AWS_REGION ? String(process.env.AWS_REGION) : null,
     endpoint: process.env.S3_ENDPOINT ? String(process.env.S3_ENDPOINT) : null,
     forcePathStyle: parseBool(process.env.S3_FORCE_PATH_STYLE, false),
   };
 }
-

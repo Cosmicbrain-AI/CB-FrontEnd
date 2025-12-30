@@ -42,6 +42,14 @@ export interface BlobStore {
   getSignedPutUrl(input: { key: string; expiresInSeconds: number; contentType?: string }): Promise<string>;
 
   /**
+   * Download a full object body.
+   *
+   * NOTE: We only use this in server-side workflows (e.g. caching a blob to local disk
+   * for legacy codepaths that still expect a file path).
+   */
+  getObjectBuffer(key: string): Promise<Buffer>;
+
+  /**
    * Delete a single object.
    *
    * Must only be used when deletion policy allows it (e.g. pre-sale only).
@@ -55,4 +63,3 @@ export interface BlobStore {
    */
   deletePrefix(prefix: string): Promise<void>;
 }
-
