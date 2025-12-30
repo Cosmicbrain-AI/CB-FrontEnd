@@ -22,5 +22,47 @@ services:
     ports:
       - "3567:3567"
 
+  # MinIO (local S3-compatible object storage)
+  # Used to develop and validate S3 codepaths without AWS credentials.
+  # NOTE: This is for local dev only.
+  minio:
+    image: minio/minio:latest
+    container_name: cb_minio
+    environment:
+      # Local dev credentials (do not use in production)
+      # We intentionally hardcode safe dev defaults to avoid `docker compose` variable warnings.
+      # Override by editing this compose file or using an env-file when needed.
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - cb_minio_data:/data
+
+  # Create the bucket on startup (idempotent).
+  minio_init:
+    image: minio/mc:latest
+    container_name: cb_minio_init
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      S3_BUCKET: cb-dev
+    entrypoint: ["/bin/sh", "-c"]
+    command: >-
+      "
+      until (mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\") do
+        echo 'waiting for minio...';
+        sleep 1;
+      done;
+
+      mc mb --ignore-existing local/\"$$S3_BUCKET\";
+      echo 'minio bucket ready';
+      "
+
 volumes:
   cb_postgres_data:
+  cb_minio_data:
