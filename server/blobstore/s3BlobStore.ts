@@ -9,6 +9,7 @@ import {
   type ListObjectsV2CommandOutput,
   type _Object,
 } from "@aws-sdk/client-s3";
+import { Readable } from "node:stream";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 import type { BlobBody, BlobStore, HeadObjectResult, PutObjectResult } from "./types";
@@ -85,6 +86,19 @@ export class S3BlobStore implements BlobStore {
       new PutObjectCommand({ Bucket: this.bucket, Key: input.key, ContentType: input.contentType }),
       { expiresIn: input.expiresInSeconds },
     );
+  }
+
+  async getObjectBuffer(key: string): Promise<Buffer> {
+    const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+    if (!res.Body) throw new Error(`Missing body for S3 object: ${key}`);
+
+    // In Node, AWS SDK v3 returns a Readable stream.
+    const stream = res.Body as unknown as Readable;
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
   }
 
   async deleteObject(key: string): Promise<void> {

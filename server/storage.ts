@@ -65,6 +65,7 @@ export interface IStorage {
 
   // Video operations
   createVideo(video: InsertVideo): Promise<Video>;
+  updateVideoById(id: number, updates: Partial<Video>): Promise<Video | undefined>;
   getVideo(id: number): Promise<Video | undefined>;
   getAllVideos(): Promise<Video[]>;
   deleteVideo(id: number): Promise<void>;
@@ -293,14 +294,32 @@ export class MemStorage implements IStorage {
 
   async createVideo(insertVideo: InsertVideo): Promise<Video> {
     const id = this.currentVideoId++;
-    const video: Video = { 
+    const video: Video = {
       ...insertVideo,
-      id, 
+      id,
       ownerUserId: insertVideo.ownerUserId ?? null,
-      uploadedAt: new Date() 
+      // Drizzle select types model nullable columns as `T | null`, never `undefined`.
+      // Normalize optional insert values so we never store `undefined`.
+      path: (insertVideo as any).path ?? null,
+      blobKey: (insertVideo as any).blobKey ?? null,
+      uploadedAt: new Date(),
     };
     this.videos.set(id, video);
     return video;
+  }
+
+  async updateVideoById(id: number, updates: Partial<Video>): Promise<Video | undefined> {
+    const existing = this.videos.get(id);
+    if (!existing) return undefined;
+    const updated: Video = {
+      ...existing,
+      ...updates,
+      // Normalize nullable columns.
+      path: updates.path === undefined ? existing.path : updates.path ?? null,
+      blobKey: (updates as any).blobKey === undefined ? (existing as any).blobKey ?? null : (updates as any).blobKey ?? null,
+    };
+    this.videos.set(id, updated);
+    return updated;
   }
 
   async createProcessingRun(insertRun: InsertProcessingRun): Promise<ProcessingRun> {
@@ -342,7 +361,8 @@ export class MemStorage implements IStorage {
       runId: insertBundle.runId,
       version: insertBundle.version,
       manifest: insertBundle.manifest,
-      bundlePath: insertBundle.bundlePath,
+      bundlePath: (insertBundle as any).bundlePath ?? null,
+      blobKey: (insertBundle as any).blobKey ?? null,
       totalBytes: insertBundle.totalBytes ?? 0,
       createdAt: now,
     };
@@ -742,7 +762,28 @@ export class DbStorage implements IStorage {
 
   async createVideo(insertVideo: InsertVideo): Promise<Video> {
     const db = getDb();
-    const [video] = await db.insert(videos).values(insertVideo).returning();
+    const [video] = await db
+      .insert(videos)
+      .values({
+        ...insertVideo,
+        // Normalize optional nullable columns
+        path: (insertVideo as any).path ?? null,
+        blobKey: (insertVideo as any).blobKey ?? null,
+      })
+      .returning();
+    return video;
+  }
+
+  async updateVideoById(id: number, updates: Partial<Video>): Promise<Video | undefined> {
+    const db = getDb();
+    const normalized: Partial<Video> = {
+      ...updates,
+      // Normalize nullable columns (no `undefined` for Drizzle)
+      ...(updates.path === undefined ? {} : { path: updates.path ?? null }),
+      ...((updates as any).blobKey === undefined ? {} : { blobKey: (updates as any).blobKey ?? null }),
+    };
+
+    const [video] = await db.update(videos).set(normalized).where(eq(videos.id, id)).returning();
     return video;
   }
 
@@ -784,6 +825,9 @@ export class DbStorage implements IStorage {
     const db = getDb();
     const normalized: InsertBundle = {
       ...insertBundle,
+      // Normalize nullable columns
+      blobKey: (insertBundle as any).blobKey ?? null,
+      bundlePath: (insertBundle as any).bundlePath ?? null,
       totalBytes: insertBundle.totalBytes ?? 0,
     };
     const [bundle] = await db.insert(bundles).values(normalized).returning();

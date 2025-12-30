@@ -11,6 +11,22 @@ import { AuthRequiredDialog } from "@/components/auth-required-dialog";
 import { isDevAuthEnabled } from "@/lib/devAuth";
 import type { Video } from "@shared/schema";
 
+async function directPutFileToPresignedUrl(input: { putUrl: string; file: File }) {
+  const res = await fetch(input.putUrl, {
+    method: "PUT",
+    headers: {
+      // Must match what the URL was signed with.
+      "Content-Type": input.file.type || "application/octet-stream",
+    },
+    body: input.file,
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Direct upload failed: ${res.status} ${text || res.statusText}`);
+  }
+}
+
 export default function VideoUploadSection() {
   const [dragActive, setDragActive] = useState(false);
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
@@ -25,11 +41,35 @@ export default function VideoUploadSection() {
 
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
-      const formData = new FormData();
-      formData.append("video", file);
-      
-      const response = await apiRequest("POST", "/api/videos/upload", formData);
-      return (await response.json()) as Video;
+      // Preferred path (MinIO/S3): presign + direct PUT + complete.
+      // Fallback path (local dev): multipart/form-data upload.
+      try {
+        const presignRes = await apiRequest("POST", "/api/seller/uploads/presign", {
+          filename: file.name,
+          contentType: file.type || "application/octet-stream",
+          sizeBytes: file.size,
+        });
+        const presign = (await presignRes.json()) as {
+          videoId: number;
+          key: string;
+          putUrl: string;
+          expiresAt: string;
+        };
+
+        await directPutFileToPresignedUrl({ putUrl: presign.putUrl, file });
+
+        const completeRes = await apiRequest("POST", "/api/seller/uploads/complete", {
+          videoId: presign.videoId,
+        });
+        const complete = (await completeRes.json()) as { video: Video };
+        return complete.video;
+      } catch (e) {
+        // If presign flow is not enabled (409) or MinIO is misconfigured, fall back.
+        const formData = new FormData();
+        formData.append("video", file);
+        const response = await apiRequest("POST", "/api/videos/upload", formData);
+        return (await response.json()) as Video;
+      }
     },
     onSuccess: async (video) => {
       queryClient.invalidateQueries({ queryKey: ["/api/seller/videos"] });
