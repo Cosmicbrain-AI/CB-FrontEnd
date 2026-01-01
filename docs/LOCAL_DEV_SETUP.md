@@ -226,6 +226,30 @@ Notes:
 - `npm run test` runs Vitest in `NODE_ENV=test`.
 - `npm run smoke` currently aliases `npm run test -- --reporter=verbose`.
 
+### E2E (Postgres + SuperTokens) tests
+
+We also maintain a small **auth + DB** E2E test that uses real SuperTokens sessions.
+
+Run it with:
+
+```bash
+npm run e2e
+```
+
+What it does:
+- Brings up isolated Docker services (`docker-compose.e2e.yml`)
+- Waits for Postgres + SuperTokens readiness
+- Pushes the Drizzle schema to the **app DB** (`cb_e2e`)
+- Runs Vitest using `vitest.e2e.config.ts`
+- Tears everything down
+
+Logs:
+- E2E runner logs are written to `.logs/e2e-*.log` (the terminal only prints a short tail on failure).
+- If docker ports get stuck, run `npm run e2e:diag` to produce a diagnostic log in `.logs/e2e-diag-*.log`.
+
+Important:
+- `npm run test` **does not** run E2E tests (they are excluded by default). This keeps unit tests fast and avoids requiring Docker.
+
 ---
 
 # Investor demo runbook (Phase I)

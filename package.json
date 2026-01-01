@@ -17,6 +17,14 @@
     "smoke": "npm run test -- --reporter=verbose",
     "check": "tsc",
     "db:push": "drizzle-kit push"
+    ,
+    "e2e:up": "DOCKER_CONFIG=./.docker/e2e COMPOSE_PROJECT_NAME=cb_e2e docker compose -f docker-compose.e2e.yml up -d --quiet-pull --remove-orphans",
+    "e2e:wait": "node scripts/wait-for-port.mjs --host 127.0.0.1 --port 5433 --timeout-ms 60000 --name postgres && node scripts/wait-for-http.mjs --url http://127.0.0.1:3568/hello --timeout-ms 180000 --name supertokens",
+    "e2e:down": "DOCKER_CONFIG=./.docker/e2e COMPOSE_PROJECT_NAME=cb_e2e docker compose -f docker-compose.e2e.yml down -v --remove-orphans",
+    "e2e:db:push": "DATABASE_URL=postgres://cb:cb@localhost:5433/cb_e2e drizzle-kit push --force",
+    "e2e:test": "NODE_ENV=e2e DEV_AUTH_BYPASS=false STORAGE_BACKEND=db DATABASE_URL=postgres://cb:cb@localhost:5433/cb_e2e SUPERTOKENS_CONNECTION_URI=http://localhost:3568 SUPERTOKENS_DISABLE_ANTI_CSRF=true ADMIN_EMAIL_ALLOWLIST=admin@example.com vitest run -c vitest.e2e.config.ts",
+    "e2e:diag": "node scripts/e2e-diag.mjs",
+    "e2e": "node scripts/run-e2e.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.37.0",

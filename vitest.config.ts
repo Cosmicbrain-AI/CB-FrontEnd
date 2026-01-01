@@ -17,7 +17,9 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["**/*.test.ts"],
-    exclude: ["node_modules", "dist", "backend/**"],
+    // IMPORTANT: E2E tests require docker services (Postgres + SuperTokens)
+    // and are run via `vitest.e2e.config.ts` / `npm run e2e`.
+    exclude: ["node_modules", "dist", "backend/**", "**/*.e2e.test.ts"],
     reporters: ["default"],
   },
 });

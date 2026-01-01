@@ -1424,8 +1424,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const storedRelPath = path.relative(process.cwd(), storedAbsPath);
 
       // Validate that the uploaded file is actually a video (ffprobe).
-      // Tests upload a tiny fake "mp4" body, so we skip validation there.
-      if (process.env.NODE_ENV !== "test") {
+      // Tests/E2E upload tiny fake "mp4" bodies, so we skip validation there.
+      if (process.env.NODE_ENV !== "test" && process.env.NODE_ENV !== "e2e") {
         try {
           await analyzeVideo(storedAbsPath);
         } catch (e) {
@@ -1544,8 +1544,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       
       // Start processing simulation
-      // In test mode, start immediately to keep tests fast.
-      const startDelayMs = process.env.NODE_ENV === "test" ? 0 : 1000;
+      // In test/e2e mode, start immediately to keep tests fast.
+      const startDelayMs = process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e" ? 0 : 1000;
       setTimeout(async () => {
         await simulateSyntheticProcessing(job.id);
       }, startDelayMs);
@@ -1632,7 +1632,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Simulate synthetic processing
   async function simulateSyntheticProcessing(jobId: number) {
     const intervals = [25, 50, 75, 100];
-    const delay = process.env.NODE_ENV === "test" ? 10 : 2000;
+    const delay = process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e" ? 10 : 2000;
     
     for (const progress of intervals) {
       await new Promise(resolve => setTimeout(resolve, delay));
@@ -1694,7 +1694,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Simulate VLA processing
   async function simulateVlaProcessing(jobId: number) {
     const intervals = [30, 60, 90, 100];
-    const delay = process.env.NODE_ENV === "test" ? 10 : 2500;
+    const delay = process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e" ? 10 : 2500;
     
     for (const progress of intervals) {
       await new Promise(resolve => setTimeout(resolve, delay));

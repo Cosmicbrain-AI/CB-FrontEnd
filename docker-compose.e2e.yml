@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cb
+      POSTGRES_PASSWORD: cb
+      POSTGRES_DB: cb_e2e
+    ports:
+      - "5433:5432"
+    volumes:
+      # Create an additional DB for SuperTokens so our app schema (drizzle) stays isolated.
+      - ./.docker/e2e/postgres-init:/docker-entrypoint-initdb.d:ro
+      - cb_postgres_e2e_data:/var/lib/postgresql/data
+
+  supertokens:
+    image: supertokens/supertokens-postgresql:latest
+    depends_on:
+      - postgres
+    environment:
+      # NOTE: SuperTokens expects the scheme `postgresql://` (not `postgres://`).
+      # Using `postgres://` causes it to build an invalid JDBC URL (`jdbc:postgres://...`).
+      # NOTE: avoid underscores in the hostname; some JVM stacks are picky about it.
+      # Use a dedicated DB so SuperTokens tables don't confuse drizzle-kit push.
+      POSTGRESQL_CONNECTION_URI: postgresql://cb:cb@postgres:5432/cb_e2e_supertokens
+      SUPERTOKENS_PORT: 3567
+    ports:
+      - "3568:3567"
+
+volumes:
+  cb_postgres_e2e_data:

@@ -56,8 +56,8 @@ export async function runProcessor(config: PipelineJobConfig) {
   if (fs.existsSync(sourceVideoPath)) {
     // Ensure the staged video is browser-playable MP4.
     // Even if the source is mp4/mov/etc, we normalize so sellers can preview inputs/original.mp4 reliably.
-    if (process.env.NODE_ENV === "test") {
-      // Tests upload a tiny fake “mp4” body; transcoding would fail.
+    if (process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e") {
+      // Unit tests and E2E tests upload tiny fake “mp4” bodies; transcoding would fail.
       fs.copyFileSync(sourceVideoPath, inputDest);
     } else {
       try {
