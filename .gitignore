@@ -14,6 +14,9 @@ uploads/
 # Local blobstore (dev/test; generated)
 .blobstore/
 
+# Local logs (generated)
+.logs/
+
 # Local DB artifacts (if any)
 *.sqlite
 *.sqlite3

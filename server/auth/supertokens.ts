@@ -64,7 +64,11 @@ export function ensureSuperTokensInit() {
     },
     recipeList: [
       EmailPassword.init(),
-      Session.init(),
+      // NOTE: In production we want CSRF protection when using cookies.
+      // For local E2E tests we sometimes disable it to avoid wiring the anti-csrf header dance.
+      Session.init({
+        antiCsrf: process.env.SUPERTOKENS_DISABLE_ANTI_CSRF === "true" ? "NONE" : undefined,
+      }),
       UserRoles.init(),
       // Optional in dev; provides a UI for inspecting users/sessions.
       // Never enable in production with default credentials.

@@ -17,7 +17,8 @@ services:
     depends_on:
       - postgres
     environment:
-      POSTGRESQL_CONNECTION_URI: postgres://cb:cb@postgres:5432/cb
+      # SuperTokens expects scheme `postgresql://` (not `postgres://`).
+      POSTGRESQL_CONNECTION_URI: postgresql://cb:cb@postgres:5432/cb
       SUPERTOKENS_PORT: 3567
     ports:
       - "3567:3567"
