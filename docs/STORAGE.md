@@ -206,6 +206,37 @@ Planned compose services:
 - `minio`
 - `minio_init` (optional to create bucket)
 
+## E2E testing with MinIO (S3 mode)
+
+The repo includes an E2E docker stack (`docker-compose.e2e.yml`) that can run in:
+
+- **local blob mode** (default): raw uploads + bundle zip live on local disk
+- **S3/MinIO blob mode**: raw uploads + bundle zip are persisted to MinIO (S3-compatible)
+
+### Run E2E locally (default blob mode)
+
+```bash
+npm run e2e
+```
+
+### Run E2E with MinIO (S3 blob mode)
+
+```bash
+npm run e2e:s3
+```
+
+This uses:
+
+- `BLOB_BACKEND=s3`
+- `S3_ENDPOINT=http://localhost:9000`
+- `S3_BUCKET=cb-dev`
+- `S3_FORCE_PATH_STYLE=true`
+- `AWS_ACCESS_KEY_ID=minioadmin`
+- `AWS_SECRET_ACCESS_KEY=minioadmin`
+- `AWS_REGION=us-east-1`
+
+Note: these are local dev defaults for MinIO only; never use them for production.
+
 ## API contracts to implement (direct-to-S3)
 
 ### Pre-signed upload session

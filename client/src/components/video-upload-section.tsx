@@ -64,7 +64,14 @@ export default function VideoUploadSection() {
         const complete = (await completeRes.json()) as { video: Video };
         return complete.video;
       } catch (e) {
-        // If presign flow is not enabled (409) or MinIO is misconfigured, fall back.
+        // Only fall back when the server explicitly tells us presign is unavailable.
+        // Do NOT mask real object-storage errors (misconfig, CORS, credentials) because
+        // that breaks expectations about persistence.
+        const msg = e instanceof Error ? e.message : String(e);
+        const isPresignUnavailable = msg.startsWith("409:");
+        if (!isPresignUnavailable) throw e;
+
+        // Fallback path (local dev): multipart/form-data upload.
         const formData = new FormData();
         formData.append("video", file);
         const response = await apiRequest("POST", "/api/videos/upload", formData);

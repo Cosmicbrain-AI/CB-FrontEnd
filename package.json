@@ -23,6 +23,8 @@
     "e2e:down": "DOCKER_CONFIG=./.docker/e2e COMPOSE_PROJECT_NAME=cb_e2e docker compose -f docker-compose.e2e.yml down -v --remove-orphans",
     "e2e:db:push": "DATABASE_URL=postgres://cb:cb@localhost:5433/cb_e2e drizzle-kit push --force",
     "e2e:test": "NODE_ENV=e2e DEV_AUTH_BYPASS=false STORAGE_BACKEND=db DATABASE_URL=postgres://cb:cb@localhost:5433/cb_e2e SUPERTOKENS_CONNECTION_URI=http://localhost:3568 SUPERTOKENS_DISABLE_ANTI_CSRF=true ADMIN_EMAIL_ALLOWLIST=admin@example.com vitest run -c vitest.e2e.config.ts",
+    "e2e:test:s3": "NODE_ENV=e2e DEV_AUTH_BYPASS=false STORAGE_BACKEND=db DATABASE_URL=postgres://cb:cb@localhost:5433/cb_e2e SUPERTOKENS_CONNECTION_URI=http://localhost:3568 SUPERTOKENS_DISABLE_ANTI_CSRF=true ADMIN_EMAIL_ALLOWLIST=admin@example.com BLOB_BACKEND=s3 S3_BUCKET=cb-dev S3_ENDPOINT=http://localhost:9000 S3_FORCE_PATH_STYLE=true AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin vitest run -c vitest.e2e.config.ts",
+    "e2e:s3": "E2E_BLOB_BACKEND=s3 node scripts/run-e2e.mjs",
     "e2e:diag": "node scripts/e2e-diag.mjs",
     "e2e": "node scripts/run-e2e.mjs"
   },

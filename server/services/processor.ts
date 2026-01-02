@@ -7,14 +7,11 @@ import type { EpisodeIndexFile, EpisodeSummary } from "@shared/marketplace";
 import { storage } from "../storage";
 import { getBlobStore } from "../blobstore";
 import { getBlobStoreEnv } from "../blobstore/env";
+import { bundleZipObjectKey } from "../blobstore/keys";
 import { analyzeVideo } from "./videoAnalysis";
 import { transcodeToMp4 } from "./videoTranscode";
 
-function safeBundleObjectKey(input: { ownerUserId: string; bundleId: number }): string {
-  // Canonical location for bundles in object storage.
-  // NOTE: Do not include user-provided filenames in blob keys.
-  return `tenants/${input.ownerUserId}/bundles/${input.bundleId}/bundle.zip`;
-}
+// NOTE: object key helpers live in server/blobstore/keys.ts
 
 export type PipelineJobConfig = {
   jobId: number;
@@ -285,7 +282,7 @@ export async function runProcessor(config: PipelineJobConfig) {
   const blobEnv = getBlobStoreEnv();
   if (blobEnv.backend === "s3") {
     const blobStore = getBlobStore();
-    const blobKey = safeBundleObjectKey({ ownerUserId, bundleId: createdBundle.id });
+    const blobKey = bundleZipObjectKey({ sellerUserId: ownerUserId, bundleId: createdBundle.id });
     const body = fs.readFileSync(bundleGen.bundleZipPath);
     await blobStore.putObject({ key: blobKey, body, contentType: "application/zip" });
     await storage.updateBundleById(createdBundle.id, { blobKey } as any);

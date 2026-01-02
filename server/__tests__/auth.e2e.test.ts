@@ -71,6 +71,10 @@ async function signIn(agent: request.SuperAgentTest, input: SignUpInput) {
   return res;
 }
 
+function isS3E2eEnabled(): boolean {
+  return process.env.BLOB_BACKEND === "s3";
+}
+
 describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
   const app = createExpressApp();
   let server: Server;
@@ -253,10 +257,18 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
         .set(ST_HEADERS);
       expect(res.status).toBe(200);
       expect(typeof res.body.url).toBe("string");
-      // Local dev path returns internal API url.
-      expect(res.body.url).toContain(`/api/downloads/${entitlementId}`);
+
+      if (isS3E2eEnabled()) {
+        // S3/MinIO path should return a presigned URL.
+        expect(res.body.url).toMatch(/^https?:\/\//);
+        expect(res.body.url).toMatch(/X-Amz-Signature=/);
+      } else {
+        // Local dev path returns internal API url.
+        expect(res.body.url).toContain(`/api/downloads/${entitlementId}`);
+      }
     }
-    {
+
+    if (!isS3E2eEnabled()) {
       const res = await buyer.get(`/api/downloads/${entitlementId}`).set(ST_HEADERS);
       expect(res.status).toBe(200);
       expect(String(res.headers["content-type"] ?? "")).toContain("zip");

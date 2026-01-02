@@ -7,6 +7,7 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 import { getBlobStore } from "./blobstore";
+import { bundleZipObjectKey, videoUploadObjectKey } from "./blobstore/keys";
 import { getBlobStoreEnv } from "./blobstore/env";
 import {
   insertProcessingJobSchema,
@@ -54,14 +55,7 @@ function isBlobBackendS3(): boolean {
   return getBlobStoreEnv().backend === "s3";
 }
 
-function safeVideoObjectKey(input: { sellerUserId: string; videoId: number }): string {
-  // Keep keys deterministic and free of user-provided filenames.
-  return `tenants/${input.sellerUserId}/uploads/${input.videoId}/original.mp4`;
-}
-
-function safeBundleObjectKey(input: { sellerUserId: string; bundleId: number }): string {
-  return `tenants/${input.sellerUserId}/bundles/${input.bundleId}/bundle.zip`;
-}
+// NOTE: object key helpers live in server/blobstore/keys.ts
 
 function validateListingForPublish(input: {
   title: string;
@@ -247,7 +241,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const video = await storage.createVideo(insert.data);
 
-      const key = safeVideoObjectKey({ sellerUserId, videoId: video.id });
+      const key = videoUploadObjectKey({ sellerUserId, videoId: video.id });
       const blobStore = getBlobStore();
       const putUrl = await blobStore.getSignedPutUrl({
         key,
@@ -285,7 +279,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Not found" });
       }
 
-      const blobKey = existing.blobKey ?? safeVideoObjectKey({ sellerUserId, videoId });
+      const blobKey = existing.blobKey ?? videoUploadObjectKey({ sellerUserId, videoId });
       const blobStore = getBlobStore();
       const head = await blobStore.headObject(blobKey);
       if (!head.exists) {
@@ -977,7 +971,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const blobEnv = getBlobStoreEnv();
       if (blobEnv.backend === "s3") {
         const blobStore = getBlobStore();
-        const key = bundle.blobKey ?? safeBundleObjectKey({ sellerUserId, bundleId: bundle.id });
+        const key = bundle.blobKey ?? bundleZipObjectKey({ sellerUserId, bundleId: bundle.id });
         const body = fs.readFileSync(regen.bundleZipPath);
         await blobStore.putObject({ key, body, contentType: "application/zip" });
         await storage.updateBundleById(bundle.id, { blobKey: key });
@@ -1436,6 +1430,92 @@ export async function registerRoutes(app: Express): Promise<Server> {
             // ignore
           }
           return res.status(422).json({ message: "Uploaded file is not a valid video." });
+        }
+      }
+
+      // If blob-backed, treat object storage as the system-of-record.
+      // We still keep the local disk file as a cache for legacy processor paths.
+      let blobKey: string | null = null;
+      if (isBlobBackendS3()) {
+        let createdVideoId: number | null = null;
+        let plannedKey: string | null = null;
+        try {
+          // Create DB row first so we have a stable videoId for deterministic keys.
+          const insert = insertVideoSchema.safeParse({
+            ownerUserId: sellerUserId,
+            filename: "original.mp4",
+            originalName: req.file.originalname,
+            size: req.file.size,
+            mimetype: inferredMime,
+            path: storedRelPath,
+            blobKey: null,
+          });
+          if (!insert.success) {
+            return res.status(400).json({ message: "Invalid video data", errors: insert.error.issues });
+          }
+
+          const created = await storage.createVideo(insert.data);
+          createdVideoId = created.id;
+
+          plannedKey = videoUploadObjectKey({ sellerUserId, videoId: created.id });
+          blobKey = plannedKey;
+
+          const blobStore = getBlobStore();
+          const body = fs.readFileSync(storedAbsPath);
+          await blobStore.putObject({ key: plannedKey, body, contentType: inferredMime });
+
+          const updated = await storage.updateVideoById(created.id, {
+            blobKey: plannedKey,
+            // Canonicalize DB filename; local cache keeps the multer name.
+            filename: "original.mp4",
+          } as any);
+
+          if (!updated) {
+            return res.status(500).json({ message: "Failed to update video record after uploading to object storage" });
+          }
+
+          await trackEvent({
+            req,
+            res,
+            eventName: "upload_completed",
+            subjectType: "video",
+            subjectId: String(updated.id),
+            properties: {
+              size: updated.size,
+              mimetype: updated.mimetype,
+              blobKey: plannedKey,
+              uploadMode: "multipart+server-put",
+            },
+          });
+
+          return res.json(updated);
+        } catch (e) {
+          // Best-effort cleanup: don't leave an orphaned DB row when object storage persistence fails.
+          try {
+            if (createdVideoId) await storage.deleteVideo(createdVideoId);
+          } catch {
+            // ignore
+          }
+
+          // Best-effort cleanup: delete partially-uploaded object.
+          if (plannedKey) {
+            try {
+              await getBlobStore().deleteObject(plannedKey);
+            } catch {
+              // ignore
+            }
+          }
+
+          // Best-effort cleanup: remove the local cache file.
+          try {
+            if (fs.existsSync(storedAbsPath)) fs.unlinkSync(storedAbsPath);
+          } catch {
+            // ignore
+          }
+
+          // If object storage is configured but failing, return a clear error.
+          // We do not silently fall back because that breaks expectations about persistence.
+          return res.status(502).json({ message: `Failed to persist upload to object storage: ${getErrorMessage(e)}` });
         }
       }
 
