@@ -1,7 +1,8 @@
 import request from "supertest";
 import { describe, expect, test, vi, beforeAll, afterAll } from "vitest";
 import { createExpressApp } from "../app";
-import { registerRoutes } from "../routes";
+// Explicit extension avoids module-resolution ambiguity after PR0027 introduces `server/routes/`.
+import { registerRoutes } from "../routes.ts";
 import { storage } from "../storage";
 import fs from "fs";
 import path from "path";
