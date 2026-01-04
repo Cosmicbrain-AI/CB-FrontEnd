@@ -88,6 +88,9 @@ async function runStepAndStreamLog({ name, cmd, args, env }) {
 }
 
 async function main() {
+  const blobBackend = (process.env.E2E_BLOB_BACKEND ?? "local").toLowerCase();
+  const e2eTestStep = blobBackend === "s3" ? "e2e:test:s3" : "e2e:test";
+
   const commonEnv = {
     DOCKER_CONFIG: "./.docker/e2e",
     COMPOSE_PROJECT_NAME: "cb_e2e",
@@ -107,7 +110,19 @@ async function main() {
   // Always attempt cleanup first
   await runAndCapture("npm", ["run", "-s", "e2e:down"], { env: commonEnv }).catch(() => {});
 
-  const steps = ["e2e:up", "e2e:wait", "e2e:db:push", "e2e:test"];
+  writeLog(
+    "config",
+    JSON.stringify(
+      {
+        blobBackend,
+        e2eTestStep,
+      },
+      null,
+      2,
+    ),
+  );
+
+  const steps = ["e2e:up", "e2e:wait", "e2e:db:push", e2eTestStep];
 
   let failed = null;
   for (const stepName of steps) {
