@@ -1,4 +1,4 @@
-# PR roadmap: next 20 PRs (Phase I investor MVP)
+# PR roadmap: MVP demo readiness (Phase I)
 
 This is the authoritative, sequential roadmap for building **Phase I** (investor MVP)
 from the current codebase.
@@ -10,11 +10,19 @@ It mirrors the PR-by-PR structure we use across our internal projects:
 - `main` is always green (release branch).
 - Local-only: do not push to origin unless explicitly instructed.
 
-## Primary outcome by PR0020
+## Primary outcome (MVP demo)
 
 > End-to-end investor demo:
-> seller applies → admin approves → seller uploads → run completes → seller publishes listing →
-> buyer purchases (mock checkout) → entitlement minted → buyer downloads bundle.
+> seller applies → admin approves → seller uploads → (optional) processing run completes →
+> seller publishes listing → buyer purchases (mock checkout) → entitlement minted → buyer downloads bundle.
+
+**Expanded MVP scope (new):**
+- **Raw bundle sales (primary):** Seller can create a sellable bundle from **one or many videos** (+ optional modalities)
+  and list it on the marketplace.
+- **Processed bundle sales (secondary):** Seller can optionally process a capture into a run and sell the processed bundle.
+
+We intentionally keep “cloud deployment” out of the MVP-critical path.
+The priority is: **local demo + deterministic E2E + clean docs + clean architecture boundaries**.
 
 **Key platform decisions already locked in:**
 - Storage: object storage (S3/GCS compatible) for GB-scale files; local disk for dev behind an interface.
@@ -27,6 +35,125 @@ It mirrors the PR-by-PR structure we use across our internal projects:
 - All PR branches are created from `staging`.
 - Each PR merges into `staging`.
 - `main` is fast-forwarded from `staging` only when explicitly instructed.
+
+---
+
+## Current status snapshot (as of `staging` @ PR0024)
+
+Completed work already on `staging`:
+- SuperTokens + Postgres E2E harness (see `npm run e2e`)
+- MinIO/S3-backed blob persistence (uploads + bundle.zip) + E2E mode (`npm run e2e:s3`)
+
+**Milestone command:**
+
+```bash
+npm run e2e:s3
+```
+
+---
+
+## PR0025–PR0031 (current top priorities)
+
+These PRs are the shortest path to a **publishable MVP demo repo**.
+
+### PR 0025: MVP docs rewrite + code quality audit (docs-first)
+
+Goal: make the repo understandable and reproducible for a new developer and for demos.
+
+Deliverables:
+- Root `README.md` (new): what this is + 5-minute demo quickstart
+- Update `docs/README.md` to act as an index into deeper docs
+- Add a short **Code quality notes** section in this roadmap (file-by-file cleanup list + which PR addresses each item)
+- Rewrite this roadmap to reflect the actual current PR sequence and MVP scope (captures + multimodal)
+
+Acceptance criteria:
+- A new dev can run:
+
+  ```bash
+  npm ci
+  npm run e2e:s3
+  ```
+
+  and follow a short runbook to reproduce the seller→buyer demo.
+
+Test plan:
+- `npm run check`
+
+#### Code quality notes (tracked, not a standalone doc)
+
+Highest-impact cleanup targets (to be executed primarily in PR0027+):
+
+- `server/routes.ts`: too many responsibilities; split into routers + services; reduce sync fs ops in request paths.
+- `server/services/processor.ts`: mixes orchestration + artifact writing + blobstore upload; factor into testable units.
+- `server/marketplace/bundler.ts`: currently run-oriented; extend for capture-oriented raw bundles.
+- `shared/schema.ts`: missing capture model (multi-video + modalities).
+- `client/src/pages/seller-bundles.tsx`: chatty polling + no multi-select/filter UX for building multi-video bundles.
+
+### PR 0027: Server refactor (no behavior change)
+
+Goal: professional maintainability.
+
+Deliverables:
+- Split `server/routes.ts` into domain routers (seller/admin/marketplace/uploads/jobs)
+- Move business logic into `server/services/*`
+- Standardize API error response schema and status codes
+- Reduce sync filesystem operations in hot request paths where possible
+
+Acceptance criteria:
+- No endpoint behavior regressions
+- Tests remain green
+
+Test plan:
+- `npm run check`
+- `npm run test`
+- `npm run e2e:s3`
+
+### PR 0029: Capture model (multi-video + modalities)
+
+Goal: create a first-class "Capture" (a group of videos + optional modality files).
+
+MVP requirements:
+- Capture can contain **one or many videos**
+- Videos have a `viewTag` (e.g. `pov`, `front`, `overhead`, `wrist`)
+- Capture can include modality files:
+  - glove tracking: `CSV`
+  - hand pose: `NPZ`
+
+Deliverables:
+- DB tables: `captures`, `capture_videos`, `capture_modalities`
+- Seller APIs:
+  - create capture
+  - attach/detach videos
+  - upload modality files
+
+Test plan:
+- `npm run test`
+
+### PR 0030: Raw capture bundle generation + listing/purchase/download (primary sale)
+
+Goal: sell bundles made from **one or many videos** (+ modalities) without requiring processing.
+
+Deliverables:
+- Generate `bundle.zip` from a capture (videos + modality files + manifest + checksums)
+- Create/publish listing from a capture bundle
+- Buyer purchase + entitlement + download works in both local and MinIO/S3 modes
+
+Test plan:
+- `npm run test`
+- `npm run e2e:s3`
+
+### PR 0031: Processed bundle from capture (secondary sale)
+
+Goal: optional processing pipeline that takes a capture and produces a processed bundle.
+
+Deliverables:
+- Processing jobs reference captureId (not just videoId)
+- Run contract includes multi-video inputs + modality passthrough
+- Bundler can generate a processed bundle suitable for marketplace sale
+
+Test plan:
+- `npm run test`
+- `npm run e2e:s3`
 
 ---
 
