@@ -3,7 +3,8 @@ import { describe, expect, test, beforeAll, afterAll } from "vitest";
 import type { Server } from "http";
 
 import { createExpressApp } from "../app";
-import { registerRoutes } from "../routes";
+// Explicit extension avoids module-resolution ambiguity after PR0027 introduces `server/routes/`.
+import { registerRoutes } from "../routes.ts";
 import { closeDb } from "../db";
 
 // IMPORTANT:

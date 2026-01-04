@@ -1,7 +1,9 @@
 import { type Request, Response, NextFunction } from "express";
 import fs from "fs";
 import path from "path";
-import { registerRoutes } from "./routes";
+// NOTE: Explicit extension avoids module-resolution ambiguity now that we have
+// a `server/routes/` directory as part of PR0027 refactor work.
+import { registerRoutes } from "./routes.ts";
 import { attachSuperTokensErrorHandler, createExpressApp } from "./app";
 import { setupVite, serveStatic, log } from "./vite";
 
