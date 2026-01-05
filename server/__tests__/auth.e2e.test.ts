@@ -21,6 +21,18 @@ const ST_HEADERS = {
 type SignUpInput = { email: string; password: string };
 type Agent = ReturnType<typeof request.agent>;
 
+async function httpPutPresigned(input: { url: string; body: Buffer; contentType: string }) {
+  const res = await fetch(input.url, {
+    method: "PUT",
+    headers: { "Content-Type": input.contentType },
+    body: input.body,
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Presigned PUT failed: ${res.status} ${text || res.statusText}`);
+  }
+}
+
 async function sleep(ms: number) {
   await new Promise((r) => setTimeout(r, ms));
 }
@@ -205,6 +217,50 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
       expect(res.status).toBe(200);
       videoId = Number(res.body.id);
       expect(Number.isFinite(videoId)).toBe(true);
+    }
+
+    // 6b) Seller creates a Capture, attaches the video, and uploads a glove CSV modality.
+    let capturePublicId: string;
+    let modalityId: number;
+    {
+      const res = await seller
+        .post("/api/seller/captures")
+        .set(ST_HEADERS)
+        .send({ title: "E2E Capture", description: "Multi-video capture with modalities" });
+      expect(res.status).toBe(200);
+      capturePublicId = String(res.body.capture.publicId);
+      expect(capturePublicId).toMatch(/^cap_/);
+    }
+    {
+      const res = await seller
+        .post(`/api/seller/captures/${capturePublicId}/videos`)
+        .set(ST_HEADERS)
+        .send({ videoId, viewTag: "pov", orderIndex: 0 });
+      expect(res.status).toBe(200);
+      expect(Number(res.body.captureVideo.videoId)).toBe(videoId);
+      expect(res.body.captureVideo.viewTag).toBe("pov");
+    }
+    {
+      const res = await seller
+        .post(`/api/seller/captures/${capturePublicId}/modalities/presign`)
+        .set(ST_HEADERS)
+        .send({ kind: "glove_csv", originalName: "glove.csv", contentType: "text/csv" });
+      expect(res.status).toBe(200);
+      modalityId = Number(res.body.modalityId);
+      expect(Number.isFinite(modalityId)).toBe(true);
+
+      // Use native fetch to PUT to MinIO presigned URL.
+      const csv = Buffer.from("t,thumb,index\n0.0,0.1,0.2\n", "utf8");
+      await httpPutPresigned({ url: String(res.body.putUrl), body: csv, contentType: "text/csv" });
+    }
+    {
+      const res = await seller
+        .post(`/api/seller/captures/${capturePublicId}/modalities/${modalityId}/complete`)
+        .set(ST_HEADERS);
+      expect(res.status).toBe(200);
+      expect(res.body.modality.id).toBe(modalityId);
+      expect(res.body.modality.kind).toBe("glove_csv");
+      expect(res.body.modality.bytes).toBeGreaterThan(0);
     }
 
     // 7) Seller creates a processing job and waits for run

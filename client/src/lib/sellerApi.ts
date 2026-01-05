@@ -46,6 +46,37 @@ export type SellerOrder = {
   updatedAt: string;
 };
 
+export type SellerCapture = {
+  id: number;
+  publicId: string;
+  sellerUserId: string;
+  title: string;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SellerCaptureVideo = {
+  id: number;
+  captureId: number;
+  videoId: number;
+  viewTag: string;
+  orderIndex: number;
+  createdAt: string;
+};
+
+export type SellerCaptureModality = {
+  id: number;
+  captureId: number;
+  kind: string;
+  originalName: string;
+  bytes: number | null;
+  contentType: string | null;
+  blobKey: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export async function createListingFromRun(input: {
   runId: string;
   title?: string;
@@ -65,3 +96,59 @@ export async function publishListing(publicId: string) {
   return (await res.json()) as { listing: SellerListing | null };
 }
 
+// PR0029: Capture model
+
+export async function createCapture(input: { title: string; description?: string }) {
+  const res = await apiRequest("POST", "/api/seller/captures", input);
+  return (await res.json()) as { capture: SellerCapture };
+}
+
+export async function listCaptures() {
+  const res = await apiRequest("GET", "/api/seller/captures");
+  return (await res.json()) as { captures: SellerCapture[] };
+}
+
+export async function getCapture(publicId: string) {
+  const res = await apiRequest("GET", `/api/seller/captures/${publicId}`);
+  return (await res.json()) as {
+    capture: SellerCapture;
+    videos: SellerCaptureVideo[];
+    modalities: SellerCaptureModality[];
+  };
+}
+
+export async function attachVideoToCapture(input: {
+  capturePublicId: string;
+  videoId: number;
+  viewTag: string;
+  orderIndex?: number;
+}) {
+  const res = await apiRequest("POST", `/api/seller/captures/${input.capturePublicId}/videos`, {
+    videoId: input.videoId,
+    viewTag: input.viewTag,
+    orderIndex: input.orderIndex,
+  });
+  return (await res.json()) as { captureVideo: SellerCaptureVideo };
+}
+
+export async function presignCaptureModalityUpload(input: {
+  capturePublicId: string;
+  kind: string;
+  originalName: string;
+  contentType?: string;
+}) {
+  const res = await apiRequest("POST", `/api/seller/captures/${input.capturePublicId}/modalities/presign`, {
+    kind: input.kind,
+    originalName: input.originalName,
+    contentType: input.contentType,
+  });
+  return (await res.json()) as { modalityId: number; key: string; putUrl: string; expiresAt: string };
+}
+
+export async function completeCaptureModalityUpload(input: { capturePublicId: string; modalityId: number }) {
+  const res = await apiRequest(
+    "POST",
+    `/api/seller/captures/${input.capturePublicId}/modalities/${input.modalityId}/complete`,
+  );
+  return (await res.json()) as { modality: SellerCaptureModality };
+}

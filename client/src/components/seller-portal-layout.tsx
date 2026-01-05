@@ -8,6 +8,7 @@ import {
   ListOrdered,
   Package,
   Settings,
+  Film,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -50,6 +51,7 @@ export function SellerPortalLayout({
   const nav: NavItem[] = useMemo(
     () => [
       { href: "/seller/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/seller/captures", label: "Captures", icon: Film },
       { href: "/seller/listings", label: "Listings", icon: Package },
       { href: "/seller/orders", label: "Orders", icon: ListOrdered },
       { href: "/seller/bundles", label: "Asset Library", icon: Boxes },

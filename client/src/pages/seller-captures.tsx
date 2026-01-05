@@ -1,0 +1,132 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient } from "@/lib/queryClient";
+import { isDevAuthEnabled } from "@/lib/devAuth";
+import { AuthRequiredDialog } from "@/components/auth-required-dialog";
+import { createCapture, listCaptures, type SellerCapture } from "@/lib/sellerApi";
+import { SellerPortalLayout } from "@/components/seller-portal-layout";
+
+export default function SellerCapturesPage() {
+  const { toast } = useToast();
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+  const [title, setTitle] = useState("My capture");
+  const [description, setDescription] = useState("");
+
+  const authEnabled = useMemo(() => {
+    return !isDevAuthEnabled();
+  }, []);
+
+  const capturesQuery = useQuery({
+    queryKey: ["/api/seller/captures"],
+    queryFn: async () => {
+      const res = await listCaptures();
+      return res.captures;
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      if (authEnabled) {
+        setAuthDialogOpen(true);
+        throw new Error("Authentication required");
+      }
+      const res = await createCapture({
+        title,
+        description: description.trim() ? description.trim() : undefined,
+      });
+      return res.capture;
+    },
+    onSuccess: async (capture: SellerCapture) => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/seller/captures"] });
+      toast({
+        title: "Capture created",
+        description: `Created ${capture.publicId}`,
+      });
+    },
+    onError: (err: Error) => {
+      if (err.message === "Authentication required") return;
+      toast({ title: "Failed to create capture", description: err.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <SellerPortalLayout title="Captures">
+    <div className="space-y-6">
+      <Card className="card-enhanced glass border-purple-500/30">
+        <CardHeader>
+          <CardTitle>Captures</CardTitle>
+          <p className="text-sm text-white/70">
+            Captures group one-or-more videos plus optional modalities (glove CSV, hand pose NPZ, calibration).
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <label className="text-sm text-white/80">Title</label>
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm text-white/80">Description (optional)</label>
+              <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button onClick={() => createMutation.mutate()} disabled={createMutation.isPending}>
+              Create Capture
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => queryClient.invalidateQueries({ queryKey: ["/api/seller/captures"] })}
+            >
+              Refresh
+            </Button>
+          </div>
+
+          <AuthRequiredDialog open={authDialogOpen} onOpenChange={setAuthDialogOpen} intent="upload" />
+        </CardContent>
+      </Card>
+
+      <Card className="card-enhanced glass border-purple-500/30">
+        <CardHeader>
+          <CardTitle>Your Captures</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {capturesQuery.isLoading ? <div className="text-sm text-white/70">Loading…</div> : null}
+          {capturesQuery.isError ? (
+            <div className="text-sm text-red-300">Failed to load captures.</div>
+          ) : null}
+
+          <div className="space-y-2">
+            {(capturesQuery.data ?? []).map((c) => (
+              <div
+                key={c.publicId}
+                className="rounded-lg border border-purple-500/20 bg-black/20 p-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-medium text-white">{c.title}</div>
+                    <div className="text-xs text-white/60">{c.publicId}</div>
+                  </div>
+                  <div className="text-xs text-white/60">{new Date(c.createdAt).toLocaleString()}</div>
+                </div>
+                {c.description ? <div className="mt-2 text-sm text-white/70">{c.description}</div> : null}
+              </div>
+            ))}
+
+            {!capturesQuery.isLoading && (capturesQuery.data ?? []).length === 0 ? (
+              <div className="text-sm text-white/70">No captures yet.</div>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+    </SellerPortalLayout>
+  );
+}

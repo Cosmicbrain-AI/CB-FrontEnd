@@ -6,6 +6,7 @@ import { registerHealthRoutes } from "./routers/health";
 import { registerJobsRoutes } from "./routers/jobs";
 import { registerMarketplaceRoutes } from "./routers/marketplace";
 import { registerCommerceRoutes } from "./routers/commerce";
+import { registerCaptureRoutes } from "./routers/captures";
 import { registerSellerRoutes } from "./routers/seller";
 import { registerUploadsRoutes } from "./routers/uploads";
 
@@ -19,6 +20,7 @@ export async function registerAllRoutes(app: Express): Promise<void> {
   registerHealthRoutes(app);
   registerAuthRoutes(app);
   await registerUploadsRoutes(app);
+  registerCaptureRoutes(app);
   registerSellerRoutes(app);
   registerJobsRoutes(app);
   registerAdminRoutes(app);

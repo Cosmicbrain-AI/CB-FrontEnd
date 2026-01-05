@@ -81,6 +81,42 @@ export const videos = pgTable("videos", {
   uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
 });
 
+/**
+ * Capture: seller-owned grouping of one-or-many videos + optional modality files.
+ *
+ * PR0029: Capture model (multi-video + modalities)
+ */
+export const captures = pgTable("captures", {
+  id: serial("id").primaryKey(),
+  publicId: text("public_id").notNull().unique(), // cap_...
+  sellerUserId: text("seller_user_id").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const captureVideos = pgTable("capture_videos", {
+  id: serial("id").primaryKey(),
+  captureId: integer("capture_id").references(() => captures.id).notNull(),
+  videoId: integer("video_id").references(() => videos.id).notNull(),
+  viewTag: text("view_tag").notNull(),
+  orderIndex: integer("order_index").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const captureModalities = pgTable("capture_modalities", {
+  id: serial("id").primaryKey(),
+  captureId: integer("capture_id").references(() => captures.id).notNull(),
+  kind: text("kind").notNull(), // glove_csv | hand_pose_npz | calibration_intrinsics_json | calibration_extrinsics_json | other
+  originalName: text("original_name").notNull(),
+  bytes: integer("bytes"),
+  contentType: text("content_type"),
+  blobKey: text("blob_key"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const processingJobs = pgTable("processing_jobs", {
   id: serial("id").primaryKey(),
   ownerUserId: text("owner_user_id"),
@@ -205,6 +241,34 @@ export const updateVideoSchema = createInsertSchema(videos).partial().omit({
   uploadedAt: true,
 });
 
+export const insertCaptureSchema = createInsertSchema(captures).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertCaptureVideoSchema = createInsertSchema(captureVideos).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertCaptureModalitySchema = createInsertSchema(captureModalities).omit({
+  id: true,
+  bytes: true,
+  contentType: true,
+  blobKey: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const updateCaptureModalitySchema = createInsertSchema(captureModalities).partial().omit({
+  id: true,
+  captureId: true,
+  kind: true,
+  originalName: true,
+  createdAt: true,
+});
+
 export const insertProcessingJobSchema = createInsertSchema(processingJobs).omit({
   id: true,
   createdAt: true,
@@ -261,6 +325,16 @@ export type InsertSellerApplication = z.infer<typeof insertSellerApplicationSche
 export type Video = typeof videos.$inferSelect;
 export type InsertVideo = z.infer<typeof insertVideoSchema>;
 export type UpdateVideo = z.infer<typeof updateVideoSchema>;
+
+export type Capture = typeof captures.$inferSelect;
+export type InsertCapture = z.infer<typeof insertCaptureSchema>;
+
+export type CaptureVideo = typeof captureVideos.$inferSelect;
+export type InsertCaptureVideo = z.infer<typeof insertCaptureVideoSchema>;
+
+export type CaptureModality = typeof captureModalities.$inferSelect;
+export type InsertCaptureModality = z.infer<typeof insertCaptureModalitySchema>;
+export type UpdateCaptureModality = z.infer<typeof updateCaptureModalitySchema>;
 export type ProcessingJob = typeof processingJobs.$inferSelect;
 export type InsertProcessingJob = z.infer<typeof insertProcessingJobSchema>;
 export type SyntheticVariation = typeof syntheticVariations.$inferSelect;
