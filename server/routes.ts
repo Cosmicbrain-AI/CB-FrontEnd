@@ -1,7 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 
-import { ensureMarketplaceSeeded } from "./marketplace/seed";
 import { registerAllRoutes } from "./routes/index";
 
 /**
@@ -12,12 +11,7 @@ import { registerAllRoutes } from "./routes/index";
  * into domain routers under `server/routes/`.
  */
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Seed canonical marketplace entities (Phase I demo data).
-  // This is idempotent and safe in both MemStorage and DB-backed modes.
-  await ensureMarketplaceSeeded();
-
   await registerAllRoutes(app);
 
   return createServer(app);
 }
-

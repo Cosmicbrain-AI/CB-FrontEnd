@@ -88,8 +88,9 @@ async function runStepAndStreamLog({ name, cmd, args, env }) {
 }
 
 async function main() {
-  const blobBackend = (process.env.E2E_BLOB_BACKEND ?? "local").toLowerCase();
-  const e2eTestStep = blobBackend === "s3" ? "e2e:test:s3" : "e2e:test";
+  // Production-like only: we always use S3-compatible storage (MinIO in docker).
+  const blobBackend = "s3";
+  const e2eTestStep = "e2e:test";
 
   const commonEnv = {
     DOCKER_CONFIG: "./.docker/e2e",

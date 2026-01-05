@@ -1,12 +1,12 @@
 import type { Express } from "express";
-import fs from "fs";
-import path from "path";
 
 import { storage } from "../../storage";
 import { getErrorMessage } from "../../errors";
 import { trackEvent } from "../../observability/analytics";
 import { listAnalyticsEvents } from "../../observability/analyticsStore";
 import { ROBOTS as CANONICAL_ROBOTS } from "../../marketplace/robots";
+import { getBlobStore } from "../../blobstore";
+import { runArtifactObjectKey } from "../../blobstore/keys";
 import {
   getBundleManifestForListing,
   getDatasetListingByPublicId,
@@ -55,10 +55,14 @@ export function registerMarketplaceRoutes(app: Express) {
       const run = await storage.getProcessingRun(bundle.runId);
       if (!run) return res.status(404).json({ message: "Not found" });
 
-      const abs = path.join(process.cwd(), "runs", run.runId, "preview", "replay.mp4");
-      if (!fs.existsSync(abs)) return res.status(404).json({ message: "File not found" });
-      res.setHeader("Content-Type", "video/mp4");
-      return res.sendFile(abs);
+      const key = runArtifactObjectKey({ sellerUserId: run.ownerUserId, runId: run.runId, relPath: "preview/replay.mp4" });
+
+      const url = await getBlobStore().getSignedGetUrl({
+        key,
+        expiresInSeconds: 60 * 10,
+        responseContentType: "video/mp4",
+      });
+      return res.redirect(url);
     } catch (error) {
       return res.status(500).json({ message: getErrorMessage(error) });
     }

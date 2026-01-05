@@ -43,9 +43,6 @@ export interface BlobStore {
 
   /**
    * Download a full object body.
-   *
-   * NOTE: We only use this in server-side workflows (e.g. caching a blob to local disk
-   * for legacy codepaths that still expect a file path).
    */
   getObjectBuffer(key: string): Promise<Buffer>;
 

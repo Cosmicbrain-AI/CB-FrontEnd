@@ -1,18 +1,23 @@
 import type { Express } from "express";
-import fs from "fs";
-import path from "path";
+import multer from "multer";
 
 import { storage } from "../../storage";
 import { getErrorMessage } from "../../errors";
 import { getBlobStore } from "../../blobstore";
 import { videoUploadObjectKey } from "../../blobstore/keys";
 import { insertVideoSchema, updateVideoSchema } from "@shared/schema";
-import { analyzeVideo } from "../../services/videoAnalysis";
 import { requireActorUserId } from "../../auth/actor";
 import { requireApprovedSeller } from "../../auth/seller";
 import { trackEvent } from "../../observability/analytics";
-import { createVideoUploadMiddleware } from "../utils/uploads";
-import { isBlobBackendS3 } from "../utils/blobBackend";
+
+function inferVideoMimeFromFilename(filename: string): string | null {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".mp4")) return "video/mp4";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".avi")) return "video/x-msvideo";
+  if (lower.endsWith(".m4v")) return "video/mp4";
+  return null;
+}
 
 /**
  * Upload APIs.
@@ -22,16 +27,33 @@ import { isBlobBackendS3 } from "../utils/blobBackend";
  * - MinIO/S3 direct browser PUT presign flow (POST /api/seller/uploads/presign|complete)
  */
 export async function registerUploadsRoutes(app: Express): Promise<void> {
-  const { upload, toAbsPath, inferVideoMimeFromFilename } = createVideoUploadMiddleware();
+  // Phase I+: we never write uploads to local disk.
+  // For older clients that cannot do direct-to-S3 presigned PUT,
+  // we accept multipart upload into memory and immediately upload to S3.
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 500 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+      const allowedMimes = [
+        "video/mp4",
+        "video/avi",
+        "video/quicktime",
+        "video/x-msvideo",
+        "application/octet-stream",
+      ];
+      const inferred = inferVideoMimeFromFilename(file.originalname);
+      if (allowedMimes.includes(file.mimetype) && (file.mimetype !== "application/octet-stream" || inferred)) {
+        cb(null, true);
+      } else {
+        cb(new Error("Invalid file type. Only MP4, AVI, and MOV files are allowed."));
+      }
+    },
+  });
 
   // Seller: presign an upload to S3/MinIO (direct browser PUT)
   app.post("/api/seller/uploads/presign", async (req, res) => {
     try {
       const { sellerUserId } = await requireApprovedSeller(req, res);
-
-      if (!isBlobBackendS3()) {
-        return res.status(409).json({ message: "Blob backend is not S3; use multipart upload endpoint instead." });
-      }
 
       const filename = String(req.body?.filename ?? "original.mp4");
       const contentTypeRaw = String(req.body?.contentType ?? "application/octet-stream");
@@ -46,7 +68,6 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
         originalName: filename,
         size: sizeBytes ?? 0,
         mimetype: contentTypeRaw,
-        path: null,
         blobKey: null,
       });
       if (!insert.success) {
@@ -79,10 +100,6 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
     try {
       const { sellerUserId } = await requireApprovedSeller(req, res);
 
-      if (!isBlobBackendS3()) {
-        return res.status(409).json({ message: "Blob backend is not S3; use multipart upload endpoint instead." });
-      }
-
       const videoId = Number(req.body?.videoId);
       if (!Number.isFinite(videoId)) {
         return res.status(400).json({ message: "Invalid videoId" });
@@ -100,23 +117,7 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
         return res.status(409).json({ message: "Uploaded object not found (did PUT succeed?)" });
       }
 
-      // For now we keep a local cached copy under uploads/ so the rest of the pipeline (ffprobe/ffmpeg)
-      // keeps working without refactoring the processor. This is still MinIO-first: the system-of-record
-      // for the raw upload is object storage; local is a cache.
-      const uploadsDir = path.join(process.cwd(), "uploads");
-      fs.mkdirSync(uploadsDir, { recursive: true });
-      const cacheFilename = `upload-${videoId}.mp4`;
-      const cacheAbs = path.join(uploadsDir, cacheFilename);
-      const cacheRel = path.relative(process.cwd(), cacheAbs);
-
-      // Only download if we don't have it.
-      if (!fs.existsSync(cacheAbs)) {
-        const buf = await blobStore.getObjectBuffer(blobKey);
-        fs.writeFileSync(cacheAbs, buf);
-      }
-
       const patch = updateVideoSchema.safeParse({
-        path: cacheRel,
         blobKey,
         size: head.size ?? existing.size,
         mimetype: head.contentType ?? existing.mimetype,
@@ -175,142 +176,74 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
         // Canonicalize mimetype when the client provided octet-stream.
         const inferredMime = inferVideoMimeFromFilename(req.file.originalname) ?? req.file.mimetype;
 
-        // Multer may provide an absolute path depending on configuration.
-        // Store a repo-relative path so the rest of the app can safely do `path.join(process.cwd(), video.path)`.
-        const storedAbsPath = toAbsPath(req.file.path);
-        const storedRelPath = path.relative(process.cwd(), storedAbsPath);
-
-        // Validate that the uploaded file is actually a video (ffprobe).
-        // Tests/E2E upload tiny fake "mp4" bodies, so we skip validation there.
-        if (process.env.NODE_ENV !== "test" && process.env.NODE_ENV !== "e2e") {
-          try {
-            await analyzeVideo(storedAbsPath);
-          } catch {
-            // Delete the file so we don't persist invalid uploads.
-            try {
-              if (fs.existsSync(storedAbsPath)) fs.unlinkSync(storedAbsPath);
-            } catch {
-              // ignore
-            }
-            return res.status(422).json({ message: "Uploaded file is not a valid video." });
+        let createdVideoId: number | null = null;
+        let plannedKey: string | null = null;
+        try {
+          // Create DB row first so we have a stable videoId for deterministic keys.
+          const insert = insertVideoSchema.safeParse({
+            ownerUserId: sellerUserId,
+            filename: "original.mp4",
+            originalName: req.file.originalname,
+            size: req.file.size,
+            mimetype: inferredMime,
+            blobKey: null,
+          });
+          if (!insert.success) {
+            return res.status(400).json({ message: "Invalid video data", errors: insert.error.issues });
           }
-        }
 
-        // If blob-backed, treat object storage as the system-of-record.
-        // We still keep the local disk file as a cache for legacy processor paths.
-        if (isBlobBackendS3()) {
-          let createdVideoId: number | null = null;
-          let plannedKey: string | null = null;
-          try {
-            // Create DB row first so we have a stable videoId for deterministic keys.
-            const insert = insertVideoSchema.safeParse({
-              ownerUserId: sellerUserId,
-              filename: "original.mp4",
-              originalName: req.file.originalname,
-              size: req.file.size,
-              mimetype: inferredMime,
-              path: storedRelPath,
-              blobKey: null,
-            });
-            if (!insert.success) {
-              return res.status(400).json({ message: "Invalid video data", errors: insert.error.issues });
-            }
+          const created = await storage.createVideo(insert.data);
+          createdVideoId = created.id;
 
-            const created = await storage.createVideo(insert.data);
-            createdVideoId = created.id;
+          plannedKey = videoUploadObjectKey({ sellerUserId, videoId: created.id });
+          await getBlobStore().putObject({
+            key: plannedKey,
+            body: req.file.buffer,
+            contentType: inferredMime,
+          });
 
-            plannedKey = videoUploadObjectKey({ sellerUserId, videoId: created.id });
+          const updated = await storage.updateVideoById(created.id, {
+            blobKey: plannedKey,
+            filename: "original.mp4",
+          } as any);
+          if (!updated) {
+            return res.status(500).json({ message: "Failed to finalize video record" });
+          }
 
-            const blobStore = getBlobStore();
-            const body = fs.readFileSync(storedAbsPath);
-            await blobStore.putObject({ key: plannedKey, body, contentType: inferredMime });
-
-            const updated = await storage.updateVideoById(created.id, {
+          await trackEvent({
+            req,
+            res,
+            eventName: "upload_completed",
+            subjectType: "video",
+            subjectId: String(updated.id),
+            properties: {
+              size: updated.size,
+              mimetype: updated.mimetype,
               blobKey: plannedKey,
-              // Canonicalize DB filename; local cache keeps the multer name.
-              filename: "original.mp4",
-            } as any);
+              uploadMode: "multipart+server-put",
+            },
+          });
 
-            if (!updated) {
-              return res
-                .status(500)
-                .json({ message: "Failed to update video record after uploading to object storage" });
-            }
-
-            await trackEvent({
-              req,
-              res,
-              eventName: "upload_completed",
-              subjectType: "video",
-              subjectId: String(updated.id),
-              properties: {
-                size: updated.size,
-                mimetype: updated.mimetype,
-                blobKey: plannedKey,
-                uploadMode: "multipart+server-put",
-              },
-            });
-
-            return res.json(updated);
-          } catch (e) {
-            // Best-effort cleanup: don't leave an orphaned DB row when object storage persistence fails.
-            try {
-              if (createdVideoId) await storage.deleteVideo(createdVideoId);
-            } catch {
-              // ignore
-            }
-
-            // Best-effort cleanup: delete partially-uploaded object.
-            if (plannedKey) {
-              try {
-                await getBlobStore().deleteObject(plannedKey);
-              } catch {
-                // ignore
-              }
-            }
-
-            // Best-effort cleanup: remove the local cache file.
-            try {
-              if (fs.existsSync(storedAbsPath)) fs.unlinkSync(storedAbsPath);
-            } catch {
-              // ignore
-            }
-
-            // If object storage is configured but failing, return a clear error.
-            // We do not silently fall back because that breaks expectations about persistence.
-            return res.status(502).json({ message: `Failed to persist upload to object storage: ${getErrorMessage(e)}` });
+          return res.json(updated);
+        } catch (e) {
+          // Best-effort cleanup: don't leave an orphaned DB row when object storage persistence fails.
+          try {
+            if (createdVideoId) await storage.deleteVideo(createdVideoId);
+          } catch {
+            // ignore
           }
+
+          // Best-effort cleanup: delete partially-uploaded object.
+          if (plannedKey) {
+            try {
+              await getBlobStore().deleteObject(plannedKey);
+            } catch {
+              // ignore
+            }
+          }
+
+          return res.status(502).json({ message: `Failed to persist upload to object storage: ${getErrorMessage(e)}` });
         }
-
-        const videoData = {
-          ownerUserId: sellerUserId,
-          filename: req.file.filename,
-          originalName: req.file.originalname,
-          size: req.file.size,
-          mimetype: inferredMime,
-          path: storedRelPath,
-        };
-
-        const result = insertVideoSchema.safeParse(videoData);
-        if (!result.success) {
-          return res.status(400).json({ message: "Invalid video data", errors: result.error.issues });
-        }
-
-        const video = await storage.createVideo(result.data);
-
-        await trackEvent({
-          req,
-          res,
-          eventName: "upload_completed",
-          subjectType: "video",
-          subjectId: String(video.id),
-          properties: {
-            size: video.size,
-            mimetype: video.mimetype,
-          },
-        });
-
-        return res.json(video);
       } catch (error) {
         return res.status(500).json({ message: "Failed to upload video", error: getErrorMessage(error) });
       }
@@ -320,9 +253,8 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
   // Get all videos
   app.get("/api/videos", async (req, res) => {
     try {
-      // In test mode, this endpoint is a smoke check and should not require auth.
-      // In dev/prod, this is seller-owned content so we require an actor.
-      const actorUserId = process.env.NODE_ENV === "test" ? "seller-user-1" : await requireActorUserId(req, res);
+      // Seller-owned content: always require an actor.
+      const actorUserId = await requireActorUserId(req, res);
       const videos = await storage.listVideosByOwner(actorUserId);
       return res.json(videos);
     } catch (error) {
@@ -345,9 +277,13 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
         return res.status(403).json({ message: "Forbidden" });
       }
 
-      // Delete file from disk
-      if (video.path && fs.existsSync(video.path)) {
-        fs.unlinkSync(video.path);
+      // Delete object from S3/MinIO (best-effort). Note: deletion policy may change (pre-sale only).
+      if (video.blobKey) {
+        try {
+          await getBlobStore().deleteObject(video.blobKey);
+        } catch {
+          // ignore
+        }
       }
 
       await storage.deleteVideo(id);

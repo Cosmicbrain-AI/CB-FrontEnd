@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-const blobBackendSchema = z.enum(["local", "s3"]);
+// Phase I+ (production posture): we only support S3-compatible blob storage.
+// Local filesystem blob storage was removed to prevent drift from the production architecture.
+const blobBackendSchema = z.enum(["s3"]);
 
 export type BlobBackend = z.infer<typeof blobBackendSchema>;
 
@@ -24,17 +26,16 @@ function parseBool(raw: string | undefined, defaultValue: boolean): boolean {
  * Centralized parsing for blob-store configuration.
  *
  * Rules:
- * - `BLOB_BACKEND=local` requires no AWS/S3 env.
  * - `BLOB_BACKEND=s3` requires bucket and region; endpoint/path-style are optional.
  */
 export function getBlobStoreEnv(): BlobStoreEnv {
-  const backend = blobBackendSchema.safeParse(process.env.BLOB_BACKEND ?? "local");
-  const resolvedBackend: BlobBackend = backend.success ? backend.data : "local";
+  const backend = blobBackendSchema.safeParse(process.env.BLOB_BACKEND ?? "s3");
+  const resolvedBackend: BlobBackend = backend.success ? backend.data : "s3";
 
   // MinIO sets CORS via env vars rather than per-bucket config in some versions.
   // We can still use AWS-style signing as long as we force path-style and set the endpoint.
   // For local dev, we default to the cb-dev bucket if none is provided.
-  const defaultBucket = resolvedBackend === "s3" ? "cb-dev" : null;
+  const defaultBucket = "cb-dev";
 
   return {
     backend: resolvedBackend,

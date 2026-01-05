@@ -38,6 +38,12 @@ contract exactly.
 - **Artifact**: a file produced by a stage (inputs, calibration, pose, robot, QC, preview).
 - **Bundle**: the sellable downloadable artifact (a `.zip`) derived from the run.
 
+Additional Phase I+ terminology (Capture-first roadmap):
+
+- **Capture**: a seller-owned grouping of one-or-many videos plus optional modality files representing a single
+  real-world recording session / task attempt. Captures are the source-of-truth for **raw bundle** generation.
+- **Raw capture bundle**: a sellable bundle.zip produced directly from capture assets (no processing run required).
+
 ---
 
 ## 2) Storage backends
@@ -174,6 +180,42 @@ BagIt compliance in Phase I.
 
 ---
 
+## 7) Raw capture bundle layout (PR0030)
+
+Raw capture bundles are the **primary sale** path for Phase I:
+
+- They do **not** require a processing run.
+- They are designed for buyer downstream training/processing.
+- They still ship a `dataset/episodes.json` index so buyers can uniformly ingest data.
+
+Inside `bundle.zip`:
+
+```
+manifest.json
+checksums.txt
+capture/
+  metadata.json
+  videos/
+    <videoPublicId>__<viewTag>.mp4
+  modalities/
+    glove/<capturePublicId>__glove.csv
+    hand_pose/<capturePublicId>__mano.npz
+    calibration/intrinsics.json
+    calibration/extrinsics.json
+dataset/
+  episodes.json
+```
+
+Notes:
+- `viewTag` is a normalized label (`pov`, `front`, `overhead`, `wrist`, ...).
+- Modality formats for MVP are:
+  - glove tracking: `CSV`
+  - hand pose: `NPZ`
+- `capture/metadata.json` is the system-of-record metadata snapshot needed to interpret the bundle.
+- This raw layout is intentionally separate from the run contract; processed bundles should follow the run layout.
+
+---
+
 ## 8) Dataset library layout (partner/category taxonomy) and mapping
 
 Teams often want a human-friendly “library” directory structure like:
@@ -237,6 +279,9 @@ Canonical (system-of-record):
 
 ```
 tenants/<sellerUserId>/uploads/<videoId>/original.mp4
+tenants/<sellerUserId>/captures/<captureId>/metadata.json
+tenants/<sellerUserId>/captures/<captureId>/videos/<videoId>__<viewTag>.mp4
+tenants/<sellerUserId>/captures/<captureId>/modalities/<kind>/<artifactId>
 tenants/<sellerUserId>/runs/<runId>/...
 tenants/<sellerUserId>/bundles/<bundleId>/bundle.zip
 ```

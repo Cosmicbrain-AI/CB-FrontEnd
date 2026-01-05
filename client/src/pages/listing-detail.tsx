@@ -252,9 +252,6 @@ export default function ListingDetailPage() {
           <Link href="/marketplace">
             <Button variant="outline">Back to marketplace</Button>
           </Link>
-          <Button variant="outline" disabled>
-            Seller view (stub)
-          </Button>
         </div>
       </div>
     </div>

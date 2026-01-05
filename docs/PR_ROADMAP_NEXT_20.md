@@ -110,7 +110,10 @@ Test plan:
 
 ### PR 0029: Capture model (multi-video + modalities)
 
-Goal: create a first-class "Capture" (a group of videos + optional modality files).
+Goal: create a first-class **Capture**: a group of one-or-many videos plus optional modality files that represent a single
+real-world recording session (a “task attempt”).
+
+This is the seller-facing unit for curation and raw bundle sales.
 
 MVP requirements:
 - Capture can contain **one or many videos**
@@ -126,6 +129,11 @@ Deliverables:
   - attach/detach videos
   - upload modality files
 
+Key design rules:
+- Captures are **owned** by exactly one seller.
+- Object keys are derived from authoritative IDs (never user filenames).
+- Capture assets are the system-of-record for raw bundle generation.
+
 Test plan:
 - `npm run test`
 
@@ -137,6 +145,28 @@ Deliverables:
 - Generate `bundle.zip` from a capture (videos + modality files + manifest + checksums)
 - Create/publish listing from a capture bundle
 - Buyer purchase + entitlement + download works in both local and MinIO/S3 modes
+
+Bundle layout (inside `bundle.zip`) must be stable and buyer-friendly:
+
+```
+manifest.json
+checksums.txt
+capture/
+  metadata.json
+  videos/
+    <videoPublicId>__<viewTag>.mp4
+  modalities/
+    glove/<capturePublicId>__glove.csv
+    hand_pose/<capturePublicId>__mano.npz
+    calibration/intrinsics.json
+    calibration/extrinsics.json
+dataset/
+  episodes.json
+```
+
+Notes:
+- Raw capture bundles are explicitly **not** run bundles.
+- We still include `dataset/episodes.json` so buyers can index episodes uniformly.
 
 Test plan:
 - `npm run test`
@@ -150,6 +180,10 @@ Deliverables:
 - Processing jobs reference captureId (not just videoId)
 - Run contract includes multi-video inputs + modality passthrough
 - Bundler can generate a processed bundle suitable for marketplace sale
+
+Notes:
+- Processed bundles should follow `docs/ARTIFACT_CONTRACT.md` (run contract).
+- Capture raw assets are inputs; the run contract is the system-of-record for processed artifacts.
 
 Test plan:
 - `npm run test`

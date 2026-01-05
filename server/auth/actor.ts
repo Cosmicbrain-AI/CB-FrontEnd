@@ -7,8 +7,6 @@ import { isSuperTokensEnabled } from "./supertokens";
  * Returns the acting SuperTokens userId.
  *
  * - In normal runtime with SuperTokens enabled: requires a valid session.
- * - In unit tests (NODE_ENV=test): accepts `X-Test-User-Id` to avoid
- *   requiring SuperTokens Core.
  */
 export async function requireActorUserId(req: Request, res: Response): Promise<string> {
   if (isSuperTokensEnabled()) {
@@ -55,14 +53,6 @@ export async function requireActorUserId(req: Request, res: Response): Promise<s
       sellerStatus: role === "seller" || role === "admin" ? "approved" : "unapproved",
       minPublishQcTier: "Unverified",
     });
-    return testUserId;
-  }
-
-  if (process.env.NODE_ENV === "test") {
-    const testUserId = req.header("x-test-user-id");
-    if (!testUserId) {
-      throw Object.assign(new Error("Unauthorized"), { status: 401 });
-    }
     return testUserId;
   }
 

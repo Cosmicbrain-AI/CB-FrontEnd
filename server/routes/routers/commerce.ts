@@ -1,6 +1,4 @@
 import type { Express } from "express";
-import fs from "fs";
-import path from "path";
 
 import { storage } from "../../storage";
 import { getErrorMessage } from "../../errors";
@@ -9,7 +7,6 @@ import { trackEvent } from "../../observability/analytics";
 import { makeEntitlementId, makeOrderId } from "../../marketplace/publicIds";
 import { getBlobStore } from "../../blobstore";
 import { slugifyForFilename } from "@shared/taxonomy";
-import { isBlobBackendS3 } from "../utils/blobBackend";
 
 /**
  * Commerce APIs: checkout, orders, entitlements and downloads.
@@ -148,46 +145,16 @@ export function registerCommerceRoutes(app: Express) {
       const bundle = await storage.getBundle(ent.bundleId);
       if (!bundle) return res.status(500).json({ message: "Bundle missing" });
 
-      // If bundle is stored in object storage, return a signed GET URL.
-      if (isBlobBackendS3() && bundle.blobKey) {
-        const blobStore = getBlobStore();
-        const listing = await storage.getListingById(ent.listingId);
-        const titleSlug = listing?.title ? slugifyForFilename(listing.title) : "bundle";
-        const downloadName = listing
-          ? `${listing.publicId}__${titleSlug}__${listing.datasetVersion}.zip`
-          : `${titleSlug}.zip`;
+      if (!bundle.blobKey) return res.status(500).json({ message: "Bundle blobKey missing" });
 
-        const url = await blobStore.getSignedGetUrl({
-          key: bundle.blobKey,
-          expiresInSeconds: 60 * 10,
-          responseContentType: "application/zip",
-          responseContentDisposition: `attachment; filename=\"${downloadName}\"`,
-        });
-        return res.json({ url });
-      }
-
-      // Local dev: return a direct API download route.
-      return res.json({ url: `/api/downloads/${ent.entitlementId}` });
-    } catch (error) {
-      const status = (error as any)?.status ?? 500;
-      return res.status(status).json({ message: getErrorMessage(error) });
-    }
-  });
-
-  // Entitlement-gated download.
-  app.get("/api/downloads/:entitlementId", async (req, res) => {
-    try {
-      const buyerUserId = await requireActorUserId(req, res);
-      const ent = await storage.getEntitlementByEntitlementId(req.params.entitlementId);
-      if (!ent || ent.buyerUserId !== buyerUserId) {
-        return res.status(404).json({ message: "Not found" });
-      }
-
-      const bundle = await storage.getBundle(ent.bundleId);
-      if (!bundle) return res.status(500).json({ message: "Bundle missing" });
-
-      // Track download.
+      const blobStore = getBlobStore();
       const listing = await storage.getListingById(ent.listingId);
+      const titleSlug = listing?.title ? slugifyForFilename(listing.title) : "bundle";
+      const downloadName = listing
+        ? `${listing.publicId}__${titleSlug}__${listing.datasetVersion}.zip`
+        : `${titleSlug}.zip`;
+
+      // Track download intent (best-effort). For presigned URLs we can't observe completion.
       if (listing) {
         await trackEvent({
           req,
@@ -199,21 +166,13 @@ export function registerCommerceRoutes(app: Express) {
         });
       }
 
-      if (!bundle.bundlePath) {
-        return res.status(409).json({ message: "Bundle is stored in object storage; use signed-download instead." });
-      }
-
-      const abs = path.join(process.cwd(), bundle.bundlePath);
-      if (!fs.existsSync(abs)) {
-        return res.status(404).json({ message: "File not found" });
-      }
-
-      const titleSlug = listing?.title ? slugifyForFilename(listing.title) : "bundle";
-      const downloadName = listing
-        ? `${listing.publicId}__${titleSlug}__${listing.datasetVersion}.zip`
-        : `${titleSlug}.zip`;
-
-      return res.download(abs, downloadName);
+      const url = await blobStore.getSignedGetUrl({
+        key: bundle.blobKey,
+        expiresInSeconds: 60 * 10,
+        responseContentType: "application/zip",
+        responseContentDisposition: `attachment; filename=\"${downloadName}\"`,
+      });
+      return res.json({ url });
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });

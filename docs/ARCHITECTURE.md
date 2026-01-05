@@ -11,7 +11,14 @@ It is written to:
 
 ## 1) System overview
 
-**Goal:** supplier uploads video → processing produces artifacts → seller publishes listing → buyer purchases → entitlement → download.
+**Goal (Phase I, Capture-first):**
+
+1) seller uploads video(s) (+ optional modalities)
+2) seller groups them into a **Capture** (one task attempt; multi-video + multimodal)
+3) seller generates a **raw bundle** from the Capture (primary sale path)
+4) seller publishes listing → buyer purchases → entitlement → signed download
+
+**Secondary goal (Phase I+):** seller optionally processes a Capture into a Run and sells a processed bundle.
 
 The architecture is intentionally split into:
 
@@ -59,6 +66,11 @@ Key invariants:
 - An `Entitlement` is minted only after an `Order` is paid.
 - Seller operations require admin approval (`sellerStatus=approved`).
 
+Capture-first invariants:
+- A `Capture` is the seller-facing unit of curation (multi-video + modalities).
+- A raw bundle is generated from a `Capture` without requiring a processing run.
+- A processed bundle is generated from a `Run` that references a `Capture`.
+
 ---
 
 ## 4) Artifact pipeline (filesystem/object-store contract)
@@ -68,7 +80,10 @@ We adopt the `video2robot` pattern:
 - later stages consume those artifacts
 - stages are idempotent (skip if present)
 
-The normative contract is `docs/ARTIFACT_CONTRACT.md`.
+The normative run contract is `docs/ARTIFACT_CONTRACT.md`.
+
+In addition, Phase I defines a **raw capture bundle layout** for marketplace sales
+that do not require processing. This is also defined in `docs/ARTIFACT_CONTRACT.md`.
 
 ---
 
@@ -93,12 +108,12 @@ Future:
 
 ### Current reality (Phase I in this repo)
 
-- Metadata persistence is behind `STORAGE_BACKEND=memory|db`.
-  - `memory` (default): in-process maps via `MemStorage`.
-  - `db`: Postgres via Drizzle via `DbStorage`.
-- Large files (uploads + run artifacts + bundle.zip) are stored on **local disk**:
-  - `uploads/<file>` for raw uploads
-  - `runs/<runId>/...` for processing outputs
+Metadata persistence:
+- Postgres via Drizzle (control plane).
+
+Large blobs (data plane):
+- Object storage (S3-compatible; MinIO locally for E2E).
+- Canonical prefixes are derived from authoritative IDs (never user filenames).
 
 ### Near-term direction (next PRs)
 
@@ -240,6 +255,7 @@ Policy:
 
 Rules:
 - videos deletable only if no runs reference them
+- captures deletable only if no bundles/listings reference them
 - runs deletable only if no published listing references their bundle
 - bundles deletable only if no entitlements exist
 

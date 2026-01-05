@@ -34,10 +34,9 @@ function getEnv(): RequiredEnv {
 let initialized = false;
 
 export function isSuperTokensEnabled() {
-  // Unit tests should not require SuperTokens Core to be running.
   // Dev auth bypass explicitly disables SuperTokens so local UI can work without sessions.
   if (process.env.DEV_AUTH_BYPASS === "true") return false;
-  return Boolean(process.env.SUPERTOKENS_CONNECTION_URI) && process.env.NODE_ENV !== "test";
+  return Boolean(process.env.SUPERTOKENS_CONNECTION_URI);
 }
 
 export function ensureSuperTokensInit() {
