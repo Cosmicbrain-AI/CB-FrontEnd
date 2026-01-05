@@ -1,7 +1,10 @@
 import { 
   users,
   sellerApplications,
-  videos, 
+  videos,
+  captures,
+  captureVideos,
+  captureModalities,
   processingJobs, 
   processingRuns,
   bundles,
@@ -12,6 +15,13 @@ import {
   vlaOutputs,
   type Video, 
   type InsertVideo,
+  type Capture,
+  type InsertCapture,
+  type CaptureVideo,
+  type InsertCaptureVideo,
+  type CaptureModality,
+  type InsertCaptureModality,
+  type UpdateCaptureModality,
   type ProcessingJob,
   type InsertProcessingJob,
   type ProcessingRun,
@@ -31,7 +41,7 @@ import {
 } from "@shared/schema";
 import type { InsertSellerApplication, InsertUser, SellerApplication, User } from "@shared/schema";
 import { getDb } from "./db";
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 type StorageBackend = "memory" | "db";
 
@@ -70,6 +80,21 @@ export interface IStorage {
   getAllVideos(): Promise<Video[]>;
   deleteVideo(id: number): Promise<void>;
   listVideosByOwner(ownerUserId: string): Promise<Video[]>;
+
+  // Capture operations (PR0029)
+  createCapture(capture: InsertCapture): Promise<Capture>;
+  getCaptureById(id: number): Promise<Capture | undefined>;
+  getCaptureByPublicId(publicId: string): Promise<Capture | undefined>;
+  listCapturesBySeller(sellerUserId: string): Promise<Capture[]>;
+
+  addVideoToCapture(input: InsertCaptureVideo): Promise<CaptureVideo>;
+  removeVideoFromCapture(input: { captureId: number; videoId: number }): Promise<void>;
+  listCaptureVideos(captureId: number): Promise<CaptureVideo[]>;
+
+  createCaptureModality(input: InsertCaptureModality): Promise<CaptureModality>;
+  updateCaptureModalityById(id: number, updates: UpdateCaptureModality): Promise<CaptureModality | undefined>;
+  getCaptureModalityById(id: number): Promise<CaptureModality | undefined>;
+  listCaptureModalities(captureId: number): Promise<CaptureModality[]>;
 
   // Marketplace core entities
   createProcessingRun(run: InsertProcessingRun): Promise<ProcessingRun>;
@@ -119,6 +144,9 @@ export interface IStorage {
 export class MemStorage implements IStorage {
   private users: Map<string, User>;
   private videos: Map<number, Video>;
+  private captures: Map<number, Capture>;
+  private captureVideos: Map<number, CaptureVideo>;
+  private captureModalities: Map<number, CaptureModality>;
   private processingJobs: Map<number, ProcessingJob>;
   private sellerApplications: Map<string, SellerApplication>;
   private syntheticVariations: Map<number, SyntheticVariation>;
@@ -129,6 +157,9 @@ export class MemStorage implements IStorage {
   private orders: Map<number, Order>;
   private entitlements: Map<number, Entitlement>;
   private currentVideoId: number;
+  private currentCaptureId: number;
+  private currentCaptureVideoId: number;
+  private currentCaptureModalityId: number;
   private currentJobId: number;
   private currentVariationId: number;
   private currentVlaOutputId: number;
@@ -142,6 +173,9 @@ export class MemStorage implements IStorage {
     this.users = new Map();
     this.sellerApplications = new Map();
     this.videos = new Map();
+    this.captures = new Map();
+    this.captureVideos = new Map();
+    this.captureModalities = new Map();
     this.processingJobs = new Map();
     this.syntheticVariations = new Map();
     this.vlaOutputs = new Map();
@@ -151,6 +185,9 @@ export class MemStorage implements IStorage {
     this.orders = new Map();
     this.entitlements = new Map();
     this.currentVideoId = 1;
+    this.currentCaptureId = 1;
+    this.currentCaptureVideoId = 1;
+    this.currentCaptureModalityId = 1;
     this.currentJobId = 1;
     this.currentVariationId = 1;
     this.currentVlaOutputId = 1;
@@ -303,6 +340,108 @@ export class MemStorage implements IStorage {
     };
     this.videos.set(id, video);
     return video;
+  }
+
+  async createCapture(insertCapture: InsertCapture): Promise<Capture> {
+    const id = this.currentCaptureId++;
+    const now = new Date();
+    const row: Capture = {
+      id,
+      publicId: insertCapture.publicId,
+      sellerUserId: insertCapture.sellerUserId,
+      title: insertCapture.title,
+      description: (insertCapture as any).description ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.captures.set(id, row);
+    return row;
+  }
+
+  async getCaptureById(id: number): Promise<Capture | undefined> {
+    return this.captures.get(id);
+  }
+
+  async getCaptureByPublicId(publicId: string): Promise<Capture | undefined> {
+    return Array.from(this.captures.values()).find((c) => c.publicId === publicId);
+  }
+
+  async listCapturesBySeller(sellerUserId: string): Promise<Capture[]> {
+    return Array.from(this.captures.values())
+      .filter((c) => c.sellerUserId === sellerUserId)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  }
+
+  async addVideoToCapture(input: InsertCaptureVideo): Promise<CaptureVideo> {
+    const id = this.currentCaptureVideoId++;
+    const row: CaptureVideo = {
+      id,
+      captureId: input.captureId,
+      videoId: input.videoId,
+      viewTag: input.viewTag,
+      orderIndex: input.orderIndex ?? 0,
+      createdAt: new Date(),
+    };
+    this.captureVideos.set(id, row);
+    return row;
+  }
+
+  async removeVideoFromCapture(input: { captureId: number; videoId: number }): Promise<void> {
+    for (const [id, row] of Array.from(this.captureVideos.entries())) {
+      if (row.captureId === input.captureId && row.videoId === input.videoId) {
+        this.captureVideos.delete(id);
+      }
+    }
+  }
+
+  async listCaptureVideos(captureId: number): Promise<CaptureVideo[]> {
+    return Array.from(this.captureVideos.values())
+      .filter((cv) => cv.captureId === captureId)
+      .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+  }
+
+  async createCaptureModality(input: InsertCaptureModality): Promise<CaptureModality> {
+    const id = this.currentCaptureModalityId++;
+    const now = new Date();
+    const row: CaptureModality = {
+      id,
+      captureId: input.captureId,
+      kind: input.kind,
+      originalName: input.originalName,
+      bytes: null,
+      contentType: null,
+      blobKey: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.captureModalities.set(id, row);
+    return row;
+  }
+
+  async updateCaptureModalityById(id: number, updates: UpdateCaptureModality): Promise<CaptureModality | undefined> {
+    const existing = this.captureModalities.get(id);
+    if (!existing) return undefined;
+    const updated: CaptureModality = {
+      ...existing,
+      ...updates,
+      bytes: (updates as any).bytes === undefined ? existing.bytes : (updates as any).bytes ?? null,
+      contentType:
+        (updates as any).contentType === undefined ? existing.contentType : (updates as any).contentType ?? null,
+      blobKey: (updates as any).blobKey === undefined ? existing.blobKey : (updates as any).blobKey ?? null,
+      updatedAt: new Date(),
+    };
+    this.captureModalities.set(id, updated);
+    return updated;
+  }
+
+  async getCaptureModalityById(id: number): Promise<CaptureModality | undefined> {
+    return this.captureModalities.get(id);
+  }
+
+  async listCaptureModalities(captureId: number): Promise<CaptureModality[]> {
+    return Array.from(this.captureModalities.values())
+      .filter((m) => m.captureId === captureId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   async updateVideoById(id: number, updates: Partial<Video>): Promise<Video | undefined> {
@@ -764,6 +903,99 @@ export class DbStorage implements IStorage {
       })
       .returning();
     return video;
+  }
+
+  async createCapture(insertCapture: InsertCapture): Promise<Capture> {
+    const db = getDb();
+    const [row] = await db
+      .insert(captures)
+      .values({
+        ...insertCapture,
+        description: (insertCapture as any).description ?? null,
+        updatedAt: new Date(),
+      })
+      .returning();
+    return row;
+  }
+
+  async getCaptureById(id: number): Promise<Capture | undefined> {
+    const db = getDb();
+    const [row] = await db.select().from(captures).where(eq(captures.id, id)).limit(1);
+    return row;
+  }
+
+  async getCaptureByPublicId(publicId: string): Promise<Capture | undefined> {
+    const db = getDb();
+    const [row] = await db.select().from(captures).where(eq(captures.publicId, publicId)).limit(1);
+    return row;
+  }
+
+  async listCapturesBySeller(sellerUserId: string): Promise<Capture[]> {
+    const db = getDb();
+    return db.select().from(captures).where(eq(captures.sellerUserId, sellerUserId)).orderBy(desc(captures.updatedAt));
+  }
+
+  async addVideoToCapture(input: InsertCaptureVideo): Promise<CaptureVideo> {
+    const db = getDb();
+    const normalized: InsertCaptureVideo = {
+      ...input,
+      orderIndex: input.orderIndex ?? 0,
+    };
+    const [row] = await db.insert(captureVideos).values(normalized).returning();
+    return row;
+  }
+
+  async removeVideoFromCapture(input: { captureId: number; videoId: number }): Promise<void> {
+    const db = getDb();
+    await db
+      .delete(captureVideos)
+      .where(and(eq(captureVideos.captureId, input.captureId), eq(captureVideos.videoId, input.videoId)));
+  }
+
+  async listCaptureVideos(captureId: number): Promise<CaptureVideo[]> {
+    const db = getDb();
+    return db
+      .select()
+      .from(captureVideos)
+      .where(eq(captureVideos.captureId, captureId))
+      .orderBy(asc(captureVideos.orderIndex));
+  }
+
+  async createCaptureModality(input: InsertCaptureModality): Promise<CaptureModality> {
+    const db = getDb();
+    const normalized: InsertCaptureModality = {
+      ...input,
+      bytes: null,
+      contentType: null,
+      blobKey: null,
+      updatedAt: new Date(),
+    } as any;
+    const [row] = await db.insert(captureModalities).values(normalized as any).returning();
+    return row;
+  }
+
+  async updateCaptureModalityById(id: number, updates: UpdateCaptureModality): Promise<CaptureModality | undefined> {
+    const db = getDb();
+    const normalized: any = {
+      ...updates,
+      ...(updates.bytes === undefined ? {} : { bytes: updates.bytes ?? null }),
+      ...(updates.contentType === undefined ? {} : { contentType: updates.contentType ?? null }),
+      ...(updates.blobKey === undefined ? {} : { blobKey: updates.blobKey ?? null }),
+      updatedAt: new Date(),
+    };
+    const [row] = await db.update(captureModalities).set(normalized).where(eq(captureModalities.id, id)).returning();
+    return row;
+  }
+
+  async getCaptureModalityById(id: number): Promise<CaptureModality | undefined> {
+    const db = getDb();
+    const [row] = await db.select().from(captureModalities).where(eq(captureModalities.id, id)).limit(1);
+    return row;
+  }
+
+  async listCaptureModalities(captureId: number): Promise<CaptureModality[]> {
+    const db = getDb();
+    return db.select().from(captureModalities).where(eq(captureModalities.captureId, captureId)).orderBy(desc(captureModalities.createdAt));
   }
 
   async updateVideoById(id: number, updates: Partial<Video>): Promise<Video | undefined> {

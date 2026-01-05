@@ -11,6 +11,32 @@ export function videoUploadObjectKey(input: { sellerUserId: string; videoId: num
   return `tenants/${input.sellerUserId}/uploads/${input.videoId}/original.mp4`;
 }
 
+export function captureMetadataObjectKey(input: { sellerUserId: string; capturePublicId: string }): string {
+  return `tenants/${input.sellerUserId}/captures/${input.capturePublicId}/metadata.json`;
+}
+
+export function captureVideoObjectKey(input: {
+  sellerUserId: string;
+  capturePublicId: string;
+  videoId: number;
+  viewTag: string;
+}): string {
+  const safeView = String(input.viewTag ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_");
+  const view = safeView || "unknown";
+  return `tenants/${input.sellerUserId}/captures/${input.capturePublicId}/videos/${input.videoId}__${view}.mp4`;
+}
+
+export function captureModalityObjectKey(input: {
+  sellerUserId: string;
+  capturePublicId: string;
+  modalityKind: string;
+  modalityId: number;
+}): string {
+  const safeKind = String(input.modalityKind ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_");
+  const kind = safeKind || "other";
+  return `tenants/${input.sellerUserId}/captures/${input.capturePublicId}/modalities/${kind}/${input.modalityId}`;
+}
+
 /**
  * Canonical key for per-run artifacts (inputs/qc/preview/dataset).
  *
