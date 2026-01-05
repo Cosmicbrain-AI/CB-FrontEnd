@@ -1,6 +1,8 @@
 import type { EpisodeSummary } from "@shared/marketplace";
 
 import { storage } from "../storage";
+import { getBlobStore } from "../blobstore";
+import { runArtifactObjectKey } from "../blobstore/keys";
 import fs from "fs";
 import path from "path";
 
@@ -9,6 +11,26 @@ async function readEpisodesIndexFromRun(runId: string): Promise<EpisodeSummary[]
   if (!fs.existsSync(abs)) return null;
   try {
     const parsed = JSON.parse(fs.readFileSync(abs, "utf8")) as any;
+    const episodes = Array.isArray(parsed?.episodes) ? parsed.episodes : null;
+    if (!episodes) return null;
+    return episodes as EpisodeSummary[];
+  } catch {
+    return null;
+  }
+}
+
+async function readEpisodesIndexFromBlobStore(input: {
+  sellerUserId: string;
+  runId: string;
+}): Promise<EpisodeSummary[] | null> {
+  try {
+    const key = runArtifactObjectKey({
+      sellerUserId: input.sellerUserId,
+      runId: input.runId,
+      relPath: "dataset/episodes.json",
+    });
+    const buf = await getBlobStore().getObjectBuffer(key);
+    const parsed = JSON.parse(buf.toString("utf8")) as any;
     const episodes = Array.isArray(parsed?.episodes) ? parsed.episodes : null;
     if (!episodes) return null;
     return episodes as EpisodeSummary[];
@@ -40,6 +62,14 @@ export async function getEpisodesForListing(listingId: string): Promise<EpisodeS
   const run = await storage.getProcessingRun(bundle.runId);
   if (!run) return null;
 
+  // Prefer blobstore source-of-truth (works for S3 + unit tests).
+  const episodesFromBlob = await readEpisodesIndexFromBlobStore({
+    sellerUserId: run.ownerUserId,
+    runId: run.runId,
+  });
+  if (episodesFromBlob) return episodesFromBlob;
+
+  // Backwards compatible local disk fallback.
   const episodes = await readEpisodesIndexFromRun(run.runId);
   if (episodes) return episodes;
 

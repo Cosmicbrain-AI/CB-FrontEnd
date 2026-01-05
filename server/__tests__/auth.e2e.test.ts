@@ -19,6 +19,7 @@ const ST_HEADERS = {
 } as const;
 
 type SignUpInput = { email: string; password: string };
+type Agent = ReturnType<typeof request.agent>;
 
 async function sleep(ms: number) {
   await new Promise((r) => setTimeout(r, ms));
@@ -42,7 +43,7 @@ async function waitForTruthy<T>(opts: {
   throw new Error(`Timed out waiting for ${opts.name}`);
 }
 
-async function signUp(agent: request.SuperAgentTest, input: SignUpInput) {
+async function signUp(agent: Agent, input: SignUpInput) {
   const res = await agent
     .post("/auth/signup")
     .set(ST_HEADERS)
@@ -52,12 +53,22 @@ async function signUp(agent: request.SuperAgentTest, input: SignUpInput) {
         { id: "password", value: input.password },
       ],
     });
+
+  // SuperTokens returns 200 even on validation issues, with status=FIELD_ERROR.
+  // Since our e2e stack uses persistent docker volumes, the user may already exist
+  // from a previous run. In that case we fall back to sign-in.
   expect(res.status).toBe(200);
-  expect(res.body.status).toBe("OK");
-  return res;
+  if (res.body?.status === "OK") return res;
+
+  const signInRes = await signIn(agent, input);
+  if (signInRes.body?.status === "OK") return signInRes;
+
+  throw new Error(
+    `Failed to create or sign-in user. signup=${JSON.stringify(res.body)} signin=${JSON.stringify(signInRes.body)}`,
+  );
 }
 
-async function signIn(agent: request.SuperAgentTest, input: SignUpInput) {
+async function signIn(agent: Agent, input: SignUpInput) {
   const res = await agent
     .post("/auth/signin")
     .set(ST_HEADERS)
@@ -70,10 +81,6 @@ async function signIn(agent: request.SuperAgentTest, input: SignUpInput) {
   expect(res.status).toBe(200);
   expect(res.body.status).toBe("OK");
   return res;
-}
-
-function isS3E2eEnabled(): boolean {
-  return process.env.BLOB_BACKEND === "s3";
 }
 
 describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
@@ -94,9 +101,13 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
   test(
     "seller -> apply -> admin approves -> upload -> run -> listing -> buyer checkout -> download",
     async () => {
+    // Make seller/buyer accounts unique per run to avoid cross-test contamination
+    // when docker volumes persist between runs.
+    const runSuffix = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+
     const adminCreds = { email: "admin@example.com", password: "password123" };
-    const sellerCreds = { email: "seller@example.com", password: "password123" };
-    const buyerCreds = { email: "buyer@example.com", password: "password123" };
+    const sellerCreds = { email: `seller+${runSuffix}@example.com`, password: "password123" };
+    const buyerCreds = { email: `buyer+${runSuffix}@example.com`, password: "password123" };
 
     const admin = request.agent(app);
     const seller = request.agent(app);
@@ -152,13 +163,42 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
       expect(res.body.user.sellerStatus).toBe("approved");
     }
 
-    // 6) Seller uploads a video (in e2e mode we allow a tiny fake mp4 payload)
+    // 6) Seller uploads a video (we generate a tiny valid MP4 via ffmpeg)
     let videoId: number;
     {
+      const { spawnSync } = await import("node:child_process");
+      const { mkdtempSync, readFileSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+
+      const workDir = mkdtempSync(join(tmpdir(), "cb-e2e-video-"));
+      const videoPath = join(workDir, "e2e.mp4");
+
+      const ff = spawnSync(
+        "ffmpeg",
+        [
+          "-y",
+          "-f",
+          "lavfi",
+          "-i",
+          "color=c=black:s=640x360:d=1:r=30",
+          "-c:v",
+          "libx264",
+          "-pix_fmt",
+          "yuv420p",
+          "-movflags",
+          "+faststart",
+          videoPath,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(ff.status).toBe(0);
+
+      const mp4Bytes = readFileSync(videoPath);
       const res = await seller
         .post("/api/videos/upload")
         .set(ST_HEADERS)
-        .attach("video", Buffer.from("fake video content"), {
+        .attach("video", mp4Bytes, {
           filename: "kitchen_pov.mp4",
           contentType: "video/mp4",
         });
@@ -259,20 +299,9 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
       expect(res.status).toBe(200);
       expect(typeof res.body.url).toBe("string");
 
-      if (isS3E2eEnabled()) {
-        // S3/MinIO path should return a presigned URL.
-        expect(res.body.url).toMatch(/^https?:\/\//);
-        expect(res.body.url).toMatch(/X-Amz-Signature=/);
-      } else {
-        // Local dev path returns internal API url.
-        expect(res.body.url).toContain(`/api/downloads/${entitlementId}`);
-      }
-    }
-
-    if (!isS3E2eEnabled()) {
-      const res = await buyer.get(`/api/downloads/${entitlementId}`).set(ST_HEADERS);
-      expect(res.status).toBe(200);
-      expect(String(res.headers["content-type"] ?? "")).toContain("zip");
+      // Production-like only: we always return a presigned URL.
+      expect(res.body.url).toMatch(/^https?:\/\//);
+      expect(res.body.url).toMatch(/X-Amz-Signature=/);
     }
     },
     120_000,

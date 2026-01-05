@@ -185,9 +185,6 @@ function ListingCard({ listing, robots }: { listing: DatasetListing; robots: Rob
           <Link href={`/marketplace/listing/${listing.id}`}>
             <Button>Open</Button>
           </Link>
-          <Button variant="outline" disabled>
-            Buy (stub)
-          </Button>
         </div>
       </CardContent>
     </Card>

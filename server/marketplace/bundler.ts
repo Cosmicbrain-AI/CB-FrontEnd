@@ -26,11 +26,12 @@ function kindForPath(p: string): BundleFile["kind"] {
 }
 
 export type GenerateBundleInput = {
+  /** Absolute path to the run workspace root directory. */
+  runRootAbs: string;
   runId: string;
   listingId: string;
   version: string;
   includeOriginalVideo: boolean;
-  sourceVideoPathOnDisk: string | null;
 };
 
 /**
@@ -51,7 +52,7 @@ export async function generateBundleZip(input: GenerateBundleInput): Promise<{
   checksumsPath: string;
   manifest: BundleManifest;
 }> {
-  const runRoot = path.join(process.cwd(), "runs", input.runId);
+  const runRoot = input.runRootAbs;
   const bundleDir = path.join(runRoot, "bundle");
   const inputsDir = path.join(runRoot, "inputs");
   const qcDir = path.join(runRoot, "qc");
@@ -62,10 +63,11 @@ export async function generateBundleZip(input: GenerateBundleInput): Promise<{
 
   // Copy original.mp4 into run folder if requested and available.
   let originalRelPath: string | null = null;
-  if (input.includeOriginalVideo && input.sourceVideoPathOnDisk && fs.existsSync(input.sourceVideoPathOnDisk)) {
-    const dest = path.join(inputsDir, "original.mp4");
-    fs.copyFileSync(input.sourceVideoPathOnDisk, dest);
-    originalRelPath = "inputs/original.mp4";
+  if (input.includeOriginalVideo) {
+    const abs = path.join(inputsDir, "original.mp4");
+    if (fs.existsSync(abs)) {
+      originalRelPath = "inputs/original.mp4";
+    }
   }
 
   // Placeholder QC summary (Phase II will replace with real report).

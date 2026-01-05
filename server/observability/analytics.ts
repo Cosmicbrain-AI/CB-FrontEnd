@@ -21,9 +21,6 @@ function hashIp(ip: string | undefined) {
 
 /**
  * Track a domain event.
- *
- * - In `STORAGE_BACKEND=db`, persists to Postgres (analytics_events table).
- * - Otherwise logs to console (dev/test).
  */
 export async function trackEvent(input: TrackEventInput) {
   const request = input.req;
@@ -45,12 +42,12 @@ export async function trackEvent(input: TrackEventInput) {
     }
   }
 
-  // Dev/test fallback: if we don't have a SuperTokens session, use the explicit headers.
-  // This is only safe when the server has enabled DEV_AUTH_BYPASS or tests are running.
+  // Dev fallback: if we don't have a SuperTokens session, use the explicit headers.
+  // This is only safe when the server has enabled DEV_AUTH_BYPASS.
   if (
     request &&
     !actorUserId &&
-    (process.env.NODE_ENV === "test" || process.env.DEV_AUTH_BYPASS === "true")
+    process.env.DEV_AUTH_BYPASS === "true"
   ) {
     const headerUserId = request.header("x-test-user-id");
     const headerRole = request.header("x-test-user-role");
@@ -74,9 +71,4 @@ export async function trackEvent(input: TrackEventInput) {
   };
 
   await storeAnalyticsEvent(event);
-
-  // Dev/test sink
-  if (process.env.STORAGE_BACKEND !== "db") {
-    console.info("[analytics]", JSON.stringify(event));
-  }
 }

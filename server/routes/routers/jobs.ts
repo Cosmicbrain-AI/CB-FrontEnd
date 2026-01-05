@@ -1,5 +1,4 @@
 import type { Express } from "express";
-import path from "path";
 
 import { insertProcessingJobSchema } from "@shared/schema";
 import { storage } from "../../storage";
@@ -53,8 +52,7 @@ export function registerJobsRoutes(app: Express) {
       });
 
       // Start processing simulation
-      // In test/e2e mode, start immediately to keep tests fast.
-      const startDelayMs = process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e" ? 0 : 1000;
+      const startDelayMs = 1000;
       scheduleBackground(() => simulateSyntheticProcessing(job.id), startDelayMs);
 
       return res.json(job);
@@ -93,7 +91,7 @@ export function registerJobsRoutes(app: Express) {
       });
 
       // Start processing simulation
-      const startDelayMs = process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e" ? 0 : 1000;
+      const startDelayMs = 1000;
       scheduleBackground(() => simulateVlaProcessing(job.id), startDelayMs);
 
       return res.json(job);
@@ -105,7 +103,7 @@ export function registerJobsRoutes(app: Express) {
   // Get all processing jobs
   app.get("/api/jobs", async (req, res) => {
     try {
-      const actorUserId = process.env.NODE_ENV === "test" ? "seller-user-1" : await requireActorUserId(req, res);
+      const actorUserId = await requireActorUserId(req, res);
       const jobs = await storage.listJobsByOwner(actorUserId);
       return res.json(jobs);
     } catch (error) {
@@ -116,7 +114,14 @@ export function registerJobsRoutes(app: Express) {
   // Get synthetic variations by job ID
   app.get("/api/jobs/:id/variations", async (req, res) => {
     try {
+      const actorUserId = await requireActorUserId(req, res);
       const jobId = parseInt(req.params.id);
+
+      const job = await storage.getProcessingJob(jobId);
+      if (!job || job.ownerUserId !== actorUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
       const variations = await storage.getVariationsByJobId(jobId);
       return res.json(variations);
     } catch (error) {
@@ -127,7 +132,14 @@ export function registerJobsRoutes(app: Express) {
   // Get VLA outputs by job ID
   app.get("/api/jobs/:id/vla-outputs", async (req, res) => {
     try {
+      const actorUserId = await requireActorUserId(req, res);
       const jobId = parseInt(req.params.id);
+
+      const job = await storage.getProcessingJob(jobId);
+      if (!job || job.ownerUserId !== actorUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
       const outputs = await storage.getVlaOutputsByJobId(jobId);
       return res.json(outputs);
     } catch (error) {
@@ -138,7 +150,7 @@ export function registerJobsRoutes(app: Express) {
   // Simulate synthetic processing
   async function simulateSyntheticProcessing(jobId: number) {
     const intervals = [25, 50, 75, 100];
-    const delay = process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e" ? 10 : 2000;
+    const delay = 2000;
 
     for (const progress of intervals) {
       // eslint-disable-next-line no-await-in-loop
@@ -155,10 +167,10 @@ export function registerJobsRoutes(app: Express) {
         const job = await storage.getProcessingJob(jobId);
         if (job && job.ownerUserId) {
           const video = await storage.getVideo(job.videoId);
-          if (video && video.path) {
+          if (video && video.blobKey) {
             await runProcessor({
               jobId: job.id,
-              sourceVideoPath: path.join(process.cwd(), video.path), // video.path is relative "uploads/..."
+              sourceVideoBlobKey: video.blobKey,
               ownerUserId: job.ownerUserId,
             });
           }
@@ -171,7 +183,8 @@ export function registerJobsRoutes(app: Express) {
             name: "Enhanced Lighting",
             description: "Improved lighting conditions with natural shadows",
             filename: `variation_lighting_${jobId}.mp4`,
-            path: `/uploads/variation_lighting_${jobId}.mp4`,
+            // Phase I placeholder. In Phase II this will be a blobKey (or a signed URL returned by an API).
+            path: `jobs/${jobId}/variations/variation_lighting_${jobId}.mp4`,
             size: 15234567,
           },
           {
@@ -179,7 +192,7 @@ export function registerJobsRoutes(app: Express) {
             name: "Different Angles",
             description: "Multiple camera angles and perspectives",
             filename: `variation_angles_${jobId}.mp4`,
-            path: `/uploads/variation_angles_${jobId}.mp4`,
+            path: `jobs/${jobId}/variations/variation_angles_${jobId}.mp4`,
             size: 18456789,
           },
           {
@@ -187,7 +200,7 @@ export function registerJobsRoutes(app: Express) {
             name: "Motion Variation",
             description: "Varied robot movement speeds and patterns",
             filename: `variation_motion_${jobId}.mp4`,
-            path: `/uploads/variation_motion_${jobId}.mp4`,
+            path: `jobs/${jobId}/variations/variation_motion_${jobId}.mp4`,
             size: 16789123,
           },
         ];
@@ -203,7 +216,7 @@ export function registerJobsRoutes(app: Express) {
   // Simulate VLA processing
   async function simulateVlaProcessing(jobId: number) {
     const intervals = [30, 60, 90, 100];
-    const delay = process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e" ? 10 : 2500;
+    const delay = 2500;
 
     for (const progress of intervals) {
       // eslint-disable-next-line no-await-in-loop
@@ -220,10 +233,10 @@ export function registerJobsRoutes(app: Express) {
         const job = await storage.getProcessingJob(jobId);
         if (job && job.ownerUserId) {
           const video = await storage.getVideo(job.videoId);
-          if (video && video.path) {
+          if (video && video.blobKey) {
             await runProcessor({
               jobId: job.id,
-              sourceVideoPath: path.join(process.cwd(), video.path),
+              sourceVideoBlobKey: video.blobKey,
               ownerUserId: job.ownerUserId,
             });
           }
@@ -233,7 +246,8 @@ export function registerJobsRoutes(app: Express) {
         await storage.createVlaOutput({
           jobId,
           filename: `robot_demo_vla_${jobId}.tfrecord`,
-          path: `/uploads/robot_demo_vla_${jobId}.tfrecord`,
+          // Phase I placeholder. In Phase II this will be a blobKey (or a signed URL returned by an API).
+          path: `jobs/${jobId}/vla/robot_demo_vla_${jobId}.tfrecord`,
           size: 130678901,
           format: "TensorFlow Dataset",
           episodes: 1247,

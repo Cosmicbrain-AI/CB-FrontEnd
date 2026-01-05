@@ -37,7 +37,7 @@ type StorageBackend = "memory" | "db";
 
 function getStorageBackend(): StorageBackend {
   const raw = process.env.STORAGE_BACKEND;
-  if (!raw) return "memory";
+  if (!raw) return "db";
   if (raw === "memory" || raw === "db") return raw;
   throw new Error(`Invalid STORAGE_BACKEND: ${raw}`);
 }
@@ -298,9 +298,6 @@ export class MemStorage implements IStorage {
       ...insertVideo,
       id,
       ownerUserId: insertVideo.ownerUserId ?? null,
-      // Drizzle select types model nullable columns as `T | null`, never `undefined`.
-      // Normalize optional insert values so we never store `undefined`.
-      path: (insertVideo as any).path ?? null,
       blobKey: (insertVideo as any).blobKey ?? null,
       uploadedAt: new Date(),
     };
@@ -314,8 +311,6 @@ export class MemStorage implements IStorage {
     const updated: Video = {
       ...existing,
       ...updates,
-      // Normalize nullable columns.
-      path: updates.path === undefined ? existing.path : updates.path ?? null,
       blobKey: (updates as any).blobKey === undefined ? (existing as any).blobKey ?? null : (updates as any).blobKey ?? null,
     };
     this.videos.set(id, updated);
@@ -361,7 +356,6 @@ export class MemStorage implements IStorage {
       runId: insertBundle.runId,
       version: insertBundle.version,
       manifest: insertBundle.manifest,
-      bundlePath: (insertBundle as any).bundlePath ?? null,
       blobKey: (insertBundle as any).blobKey ?? null,
       totalBytes: insertBundle.totalBytes ?? 0,
       createdAt: now,
@@ -766,8 +760,6 @@ export class DbStorage implements IStorage {
       .insert(videos)
       .values({
         ...insertVideo,
-        // Normalize optional nullable columns
-        path: (insertVideo as any).path ?? null,
         blobKey: (insertVideo as any).blobKey ?? null,
       })
       .returning();
@@ -778,8 +770,6 @@ export class DbStorage implements IStorage {
     const db = getDb();
     const normalized: Partial<Video> = {
       ...updates,
-      // Normalize nullable columns (no `undefined` for Drizzle)
-      ...(updates.path === undefined ? {} : { path: updates.path ?? null }),
       ...((updates as any).blobKey === undefined ? {} : { blobKey: (updates as any).blobKey ?? null }),
     };
 
@@ -827,7 +817,6 @@ export class DbStorage implements IStorage {
       ...insertBundle,
       // Normalize nullable columns
       blobKey: (insertBundle as any).blobKey ?? null,
-      bundlePath: (insertBundle as any).bundlePath ?? null,
       totalBytes: insertBundle.totalBytes ?? 0,
     };
     const [bundle] = await db.insert(bundles).values(normalized).returning();
@@ -1146,8 +1135,12 @@ export class DbStorage implements IStorage {
 
 export function createStorage(): IStorage {
   const backend = getStorageBackend();
-  if (backend === "db") return new DbStorage();
-  return new MemStorage();
+  if (backend !== "db") {
+    throw new Error(
+      `STORAGE_BACKEND=${backend} is not supported. Phase I+ requires Postgres-backed storage (STORAGE_BACKEND=db).`,
+    );
+  }
+  return new DbStorage();
 }
 
 export const storage = createStorage();

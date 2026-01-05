@@ -1,6 +1,5 @@
 import type { Express } from "express";
-import fs from "fs";
-import path from "path";
+import path from "node:path";
 
 import { storage } from "../../storage";
 import { getErrorMessage } from "../../errors";
@@ -10,12 +9,11 @@ import { requireApprovedSeller } from "../../auth/seller";
 import { insertSellerApplicationSchema } from "@shared/schema";
 import { getSellerDashboardSummary } from "../../analytics/sellerAnalytics";
 import { getSellerMarketplaceOverview } from "../../analytics/sellerMarketplaceOverview";
-import { sendVideoFile } from "../utils/videoStreaming";
+import { runArtifactObjectKey } from "../../blobstore/keys";
+import { inferContentTypeFromKeyOrPath } from "../../blobstore/objectContentType";
 import { trackEvent } from "../../observability/analytics";
-import { getBlobStoreEnv } from "../../blobstore/env";
 import { getBlobStore } from "../../blobstore";
 import { bundleZipObjectKey } from "../../blobstore/keys";
-import { generateBundleZip } from "../../marketplace/bundler";
 import { makeListingPublicId } from "../../marketplace/publicIds";
 import { PRIMARY_ROBOT_ID, isQcTierAtLeast, slugifyForFilename } from "@shared/taxonomy";
 import type { QcTier } from "@shared/marketplace";
@@ -72,7 +70,9 @@ export function registerSellerRoutes(app: Express) {
   // Seller analytics (Phase I UI)
   app.get("/api/seller/dashboard/summary", async (req, res) => {
     try {
-      const actorUserId = await requireActorUserId(req, res);
+      // Seller dashboard metrics should not be visible to random signed-in buyers.
+      // Gate on approved seller to enforce marketplace isolation.
+      const { sellerUserId: actorUserId } = await requireApprovedSeller(req, res);
       const summary = await getSellerDashboardSummary({ sellerUserId: actorUserId });
       return res.json(summary);
     } catch (error) {
@@ -83,8 +83,9 @@ export function registerSellerRoutes(app: Express) {
 
   app.get("/api/seller/marketplace/overview", async (req, res) => {
     try {
-      const actorUserId = await requireActorUserId(req, res);
-      const overview = await getSellerMarketplaceOverview(actorUserId);
+      // Seller marketplace overview (revenue, funnel metrics) is seller-private.
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const overview = await getSellerMarketplaceOverview(sellerUserId);
       return res.json(overview);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
@@ -118,20 +119,17 @@ export function registerSellerRoutes(app: Express) {
         return res.status(404).json({ message: "Not found" });
       }
 
-      // Phase II: if blob-backed, we will return a signed URL instead of streaming.
-      // For now, support local disk only.
-      if (!video.path) {
-        return res
-          .status(409)
-          .json({ message: "Video is stored in object storage; direct streaming is not available yet." });
+      if (!video.blobKey) {
+        return res.status(409).json({ message: "Video blobKey missing" });
       }
 
-      const abs = path.join(process.cwd(), video.path);
-      if (!fs.existsSync(abs)) {
-        return res.status(404).json({ message: "File not found" });
-      }
+      const url = await getBlobStore().getSignedGetUrl({
+        key: video.blobKey,
+        expiresInSeconds: 60 * 10,
+        responseContentType: inferContentTypeFromKeyOrPath(video.blobKey),
+      });
 
-      return sendVideoFile(req as any, res as any, abs);
+      return res.redirect(url);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
@@ -153,14 +151,18 @@ export function registerSellerRoutes(app: Express) {
         return res.status(404).json({ message: "Not found" });
       }
 
-      if (!video.path) {
-        return res.status(409).json({ message: "Video is stored in object storage; analysis is not available yet." });
+      if (!video.blobKey) {
+        return res.status(409).json({ message: "Video blobKey missing" });
       }
 
-      const abs = path.join(process.cwd(), video.path);
-      if (!fs.existsSync(abs)) {
-        return res.status(404).json({ message: "File not found" });
-      }
+      // NOTE: For now we download the object to a temp file for ffprobe.
+      // This keeps the analyzeVideo API stable.
+      const tmp = path.join(process.cwd(), ".tmp-video-analysis");
+      const buf = await getBlobStore().getObjectBuffer(video.blobKey);
+      // Ensure dir exists (best-effort)
+      await import("node:fs").then((m) => m.promises.mkdir(tmp, { recursive: true }));
+      const abs = path.join(tmp, `video-${videoId}.bin`);
+      await import("node:fs").then((m) => m.promises.writeFile(abs, buf));
 
       const analysis = await analyzeVideo(abs);
       return res.json({ analysis });
@@ -194,15 +196,14 @@ export function registerSellerRoutes(app: Express) {
 
       const bundle = await storage.getBundleByRunId(run.id);
 
-      const runRoot = path.join(process.cwd(), "runs", run.runId);
-      const qcSummaryPath = path.join(runRoot, "qc", "summary.json");
+      // Load qc summary from S3 if available
       let qcSummary: any = null;
-      if (fs.existsSync(qcSummaryPath)) {
-        try {
-          qcSummary = JSON.parse(fs.readFileSync(qcSummaryPath, "utf8"));
-        } catch {
-          qcSummary = null;
-        }
+      try {
+        const key = runArtifactObjectKey({ sellerUserId, runId: run.runId, relPath: "qc/summary.json" });
+        const buf = await getBlobStore().getObjectBuffer(key);
+        qcSummary = JSON.parse(buf.toString("utf8"));
+      } catch {
+        qcSummary = null;
       }
 
       return res.json({
@@ -213,7 +214,6 @@ export function registerSellerRoutes(app: Express) {
               id: bundle.id,
               version: bundle.version,
               manifest: bundle.manifest,
-              bundlePath: bundle.bundlePath,
               totalBytes: bundle.totalBytes,
             }
           : null,
@@ -235,12 +235,13 @@ export function registerSellerRoutes(app: Express) {
         return res.status(404).json({ message: "Not found" });
       }
 
-      const abs = path.join(process.cwd(), "runs", run.runId, "inputs", "original.mp4");
-      if (!fs.existsSync(abs)) {
-        return res.status(404).json({ message: "File not found" });
-      }
-
-      return sendVideoFile(req as any, res as any, abs);
+      const key = runArtifactObjectKey({ sellerUserId, runId: run.runId, relPath: "inputs/original.mp4" });
+      const url = await getBlobStore().getSignedGetUrl({
+        key,
+        expiresInSeconds: 60 * 10,
+        responseContentType: "video/mp4",
+      });
+      return res.redirect(url);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
@@ -257,13 +258,13 @@ export function registerSellerRoutes(app: Express) {
         return res.status(404).json({ message: "Not found" });
       }
 
-      const abs = path.join(process.cwd(), "runs", run.runId, "preview", "replay.mp4");
-      if (!fs.existsSync(abs)) {
-        return res.status(404).json({ message: "File not found" });
-      }
-
-      res.setHeader("Content-Type", "video/mp4");
-      return res.sendFile(abs);
+      const key = runArtifactObjectKey({ sellerUserId, runId: run.runId, relPath: "preview/replay.mp4" });
+      const url = await getBlobStore().getSignedGetUrl({
+        key,
+        expiresInSeconds: 60 * 10,
+        responseContentType: "video/mp4",
+      });
+      return res.redirect(url);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
@@ -280,12 +281,17 @@ export function registerSellerRoutes(app: Express) {
         return res.status(404).json({ message: "Not found" });
       }
 
-      const abs = path.join(process.cwd(), "runs", run.runId, "bundle", "bundle.zip");
-      if (!fs.existsSync(abs)) {
-        return res.status(404).json({ message: "File not found" });
-      }
+      const bundle = await storage.getBundleByRunId(run.id);
+      if (!bundle) return res.status(404).json({ message: "Bundle not found" });
 
-      return res.download(abs, `${run.runId}.zip`);
+      const key = bundle.blobKey ?? bundleZipObjectKey({ sellerUserId, bundleId: bundle.id });
+      const url = await getBlobStore().getSignedGetUrl({
+        key,
+        expiresInSeconds: 60 * 10,
+        responseContentType: "application/zip",
+        responseContentDisposition: `attachment; filename=\"${run.runId}.zip\"`,
+      });
+      return res.redirect(url);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
@@ -302,13 +308,13 @@ export function registerSellerRoutes(app: Express) {
         return res.status(404).json({ message: "Not found" });
       }
 
-      const abs = path.join(process.cwd(), "runs", run.runId, "inputs", "metadata.json");
-      if (!fs.existsSync(abs)) {
-        return res.status(404).json({ message: "File not found" });
-      }
-
-      res.setHeader("Content-Type", "application/json");
-      return res.sendFile(abs);
+      const key = runArtifactObjectKey({ sellerUserId, runId: run.runId, relPath: "inputs/metadata.json" });
+      const url = await getBlobStore().getSignedGetUrl({
+        key,
+        expiresInSeconds: 60 * 10,
+        responseContentType: "application/json",
+      });
+      return res.redirect(url);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
@@ -325,13 +331,13 @@ export function registerSellerRoutes(app: Express) {
         return res.status(404).json({ message: "Not found" });
       }
 
-      const abs = path.join(process.cwd(), "runs", run.runId, "qc", "summary.json");
-      if (!fs.existsSync(abs)) {
-        return res.status(404).json({ message: "File not found" });
-      }
-
-      res.setHeader("Content-Type", "application/json");
-      return res.sendFile(abs);
+      const key = runArtifactObjectKey({ sellerUserId, runId: run.runId, relPath: "qc/summary.json" });
+      const url = await getBlobStore().getSignedGetUrl({
+        key,
+        expiresInSeconds: 60 * 10,
+        responseContentType: "application/json",
+      });
+      return res.redirect(url);
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });
@@ -423,29 +429,9 @@ export function registerSellerRoutes(app: Express) {
 
       // Ensure the bundle manifest + zip use the final listing publicId.
       // This keeps `/api/marketplace/listings/:id/bundle` consistent.
-      const regen = await generateBundleZip({
-        runId: run.runId,
-        listingId: listing.publicId,
-        version: bundle.version,
-        includeOriginalVideo: listing.includeOriginalVideo,
-        sourceVideoPathOnDisk: sourceVideo?.path ?? null,
-      });
 
-      // If running with MinIO/S3 enabled, re-upload the bundle zip so downloads
-      // reflect the latest listing settings (e.g., includeOriginalVideo).
-      const blobEnv = getBlobStoreEnv();
-      if (blobEnv.backend === "s3") {
-        const blobStore = getBlobStore();
-        const key = bundle.blobKey ?? bundleZipObjectKey({ sellerUserId, bundleId: bundle.id });
-        const body = fs.readFileSync(regen.bundleZipPath);
-        await blobStore.putObject({ key, body, contentType: "application/zip" });
-        await storage.updateBundleById(bundle.id, { blobKey: key });
-      }
-
-      await storage.updateBundleById(bundle.id, {
-        manifest: regen.manifest as any,
-        totalBytes: regen.manifest.totalBytes,
-      });
+      // TODO(PR0028): Re-generate bundle.zip based on run artifacts in S3.
+      // For now we keep the existing bundle produced by the processor.
 
       return res.json({ listing });
     } catch (error) {

@@ -76,9 +76,7 @@ export const videos = pgTable("videos", {
   originalName: text("original_name").notNull(),
   size: integer("size").notNull(),
   mimetype: text("mimetype").notNull(),
-  // Local filesystem path (Phase I). In S3/MinIO mode this may be null.
-  path: text("path"),
-  // S3/MinIO object key (Phase II). In local mode this may be null.
+  // S3/MinIO object key for the raw upload.
   blobKey: text("blob_key"),
   uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
 });
@@ -114,9 +112,7 @@ export const bundles = pgTable("bundles", {
   runId: integer("run_id").references(() => processingRuns.id).notNull(),
   version: text("version").notNull(),
   manifest: jsonb("manifest").notNull(),
-  // Local filesystem path to bundle.zip (Phase I). In S3/MinIO mode this may be null.
-  bundlePath: text("bundle_path"),
-  // S3/MinIO object key to bundle.zip (Phase II). In local mode this may be null.
+  // S3/MinIO object key to bundle.zip.
   blobKey: text("blob_key"),
   totalBytes: integer("total_bytes").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),

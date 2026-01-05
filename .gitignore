@@ -9,6 +9,10 @@ vite.config.ts.*
 
 # Local pipeline artifacts (generated)
 runs/
+*.log
+tsc-check.log
+vitest-unit.log
+vitest-e2e.log
 uploads/
 
 # Local blobstore (dev/test; generated)

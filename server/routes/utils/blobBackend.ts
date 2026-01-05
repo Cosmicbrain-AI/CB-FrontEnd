@@ -1,6 +1,4 @@
-import { getBlobStoreEnv } from "../../blobstore/env";
-
 export function isBlobBackendS3(): boolean {
-  return getBlobStoreEnv().backend === "s3";
+  // Phase I+: only S3/MinIO is supported.
+  return true;
 }
-

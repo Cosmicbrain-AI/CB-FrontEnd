@@ -1,13 +1,14 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { nanoid } from "nanoid";
 import { generateBundleZip } from "../marketplace/bundler";
 import type { EpisodeIndexFile, EpisodeSummary } from "@shared/marketplace";
 import { storage } from "../storage";
 import { getBlobStore } from "../blobstore";
-import { getBlobStoreEnv } from "../blobstore/env";
-import { bundleZipObjectKey } from "../blobstore/keys";
+import { bundleChecksumsObjectKey, bundleManifestObjectKey, bundleZipObjectKey, runArtifactObjectKey } from "../blobstore/keys";
+import { inferContentTypeFromKeyOrPath } from "../blobstore/objectContentType";
 import { analyzeVideo } from "./videoAnalysis";
 import { transcodeToMp4 } from "./videoTranscode";
 
@@ -15,7 +16,7 @@ import { transcodeToMp4 } from "./videoTranscode";
 
 export type PipelineJobConfig = {
   jobId: number;
-  sourceVideoPath: string;
+  sourceVideoBlobKey: string;
   ownerUserId: string;
 };
 
@@ -24,13 +25,15 @@ export type PipelineJobConfig = {
  * a valid directory structure and artifacts that match the contract.
  */
 export async function runProcessor(config: PipelineJobConfig) {
-  const { jobId, sourceVideoPath, ownerUserId } = config;
+  const { jobId, sourceVideoBlobKey, ownerUserId } = config;
 
   console.log(`[Processor] Starting job ${jobId} for user ${ownerUserId}`);
 
-  // 1. Setup Run Directory
+  const blobStore = getBlobStore();
+
+  // 1. Setup ephemeral Run Directory (never persisted to repo)
   const runId = `run_${nanoid(10)}`;
-  const runRoot = path.join(process.cwd(), "runs", runId);
+  const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), `cb-run-${runId}-`));
   const dirs = [
     "inputs",
     "calibration",
@@ -50,22 +53,21 @@ export async function runProcessor(config: PipelineJobConfig) {
 
   // 2. Stage Input
   const inputDest = path.join(runRoot, "inputs", "original.mp4");
-  if (fs.existsSync(sourceVideoPath)) {
-    // Ensure the staged video is browser-playable MP4.
-    // Even if the source is mp4/mov/etc, we normalize so sellers can preview inputs/original.mp4 reliably.
-    if (process.env.NODE_ENV === "test" || process.env.NODE_ENV === "e2e") {
-      // Unit tests and E2E tests upload tiny fake “mp4” bodies; transcoding would fail.
-      fs.copyFileSync(sourceVideoPath, inputDest);
-    } else {
-      try {
-        await transcodeToMp4(sourceVideoPath, inputDest);
-      } catch {
-        // If the source video is somehow invalid/corrupt, still emit a playable placeholder.
-        await writeTinyPlayableMp4(inputDest);
-      }
+  // Ensure the staged video is browser-playable MP4.
+  // Even if the source is mp4/mov/etc, we normalize so sellers can preview inputs/original.mp4 reliably.
+  const sourceTmpAbs = path.join(runRoot, "inputs", "source.bin");
+  try {
+    const buf = await blobStore.getObjectBuffer(sourceVideoBlobKey);
+    fs.writeFileSync(sourceTmpAbs, buf);
+
+    try {
+      await transcodeToMp4(sourceTmpAbs, inputDest);
+    } catch {
+      // If the source video is somehow invalid/corrupt, still emit a playable placeholder.
+      await writeTinyPlayableMp4(inputDest);
     }
-  } else {
-    // Fallback for dev if original is missing (e.g. wiped temp)
+  } catch {
+    // Fallback if object missing.
     await writeTinyPlayableMp4(inputDest);
   }
 
@@ -204,7 +206,7 @@ export async function runProcessor(config: PipelineJobConfig) {
   }
 
   // 4. Auto-Tagging
-  const tags = inferTagsFromFilename(path.basename(sourceVideoPath));
+  const tags = inferTagsFromFilename(sourceVideo?.originalName ?? "video");
 
   // Dataset episodes index (dataset/episodes.json)
   // For MVP we treat each processed run as a single episode.
@@ -262,11 +264,11 @@ export async function runProcessor(config: PipelineJobConfig) {
       : true;
 
   const bundleGen = await generateBundleZip({
+    runRootAbs: runRoot,
     runId,
     listingId,
     version: "v0.1.0",
     includeOriginalVideo,
-    sourceVideoPathOnDisk: inputDest,
   });
 
   // Create the DB row first so we have a stable bundleId for canonical object keys.
@@ -274,18 +276,68 @@ export async function runProcessor(config: PipelineJobConfig) {
     runId: run.id,
     version: "v0.1.0",
     manifest: bundleGen.manifest,
-    bundlePath: `runs/${runId}/bundle/bundle.zip`,
-    blobKey: null,
     totalBytes: bundleGen.manifest.totalBytes,
   });
 
-  const blobEnv = getBlobStoreEnv();
-  if (blobEnv.backend === "s3") {
-    const blobStore = getBlobStore();
-    const blobKey = bundleZipObjectKey({ sellerUserId: ownerUserId, bundleId: createdBundle.id });
-    const body = fs.readFileSync(bundleGen.bundleZipPath);
-    await blobStore.putObject({ key: blobKey, body, contentType: "application/zip" });
-    await storage.updateBundleById(createdBundle.id, { blobKey } as any);
+  // Upload run artifacts to S3 under tenants/<seller>/runs/<runId>/...
+  const artifactRelPaths = [
+    "inputs/original.mp4",
+    "inputs/metadata.json",
+    "calibration/tier.json",
+    "calibration/intrinsics.json",
+    "calibration/extrinsics.json",
+    "pose/pose_landmarks.npz",
+    "pose/hands_landmarks.npz",
+    "retarget/end_effector_intent.jsonl",
+    "robot/g1/joint_trajectory.jsonl",
+    "robot/g1/diagnostics.json",
+    "qc/summary.json",
+    "qc/report.json",
+    "preview/replay.mp4",
+    "preview/pose_overlay.mp4",
+    "dataset/episodes.json",
+  ];
+
+  for (const relPath of artifactRelPaths) {
+    const absPath = path.join(runRoot, relPath);
+    if (!fs.existsSync(absPath)) continue;
+    const key = runArtifactObjectKey({ sellerUserId: ownerUserId, runId, relPath });
+    await blobStore.putObject({
+      key,
+      body: fs.createReadStream(absPath),
+      contentType: inferContentTypeFromKeyOrPath(key),
+    });
+  }
+
+  // Upload bundle artifacts to S3 under tenants/<seller>/bundles/<bundleId>/...
+  const bundleZipKey = bundleZipObjectKey({ sellerUserId: ownerUserId, bundleId: createdBundle.id });
+  await blobStore.putObject({
+    key: bundleZipKey,
+    body: fs.createReadStream(bundleGen.bundleZipPath),
+    contentType: "application/zip",
+  });
+
+  const bundleManifestKey = bundleManifestObjectKey({ sellerUserId: ownerUserId, bundleId: createdBundle.id });
+  await blobStore.putObject({
+    key: bundleManifestKey,
+    body: fs.createReadStream(bundleGen.manifestPath),
+    contentType: "application/json",
+  });
+
+  const bundleChecksumsKey = bundleChecksumsObjectKey({ sellerUserId: ownerUserId, bundleId: createdBundle.id });
+  await blobStore.putObject({
+    key: bundleChecksumsKey,
+    body: fs.createReadStream(bundleGen.checksumsPath),
+    contentType: "text/plain",
+  });
+
+  await storage.updateBundleById(createdBundle.id, { blobKey: bundleZipKey } as any);
+
+  // Cleanup temp workspace (best-effort)
+  try {
+    fs.rmSync(runRoot, { recursive: true, force: true });
+  } catch {
+    // ignore
   }
 
   console.log(`[Processor] Completed run ${runId}`);

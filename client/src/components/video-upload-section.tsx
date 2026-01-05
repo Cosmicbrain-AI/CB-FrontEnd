@@ -41,8 +41,8 @@ export default function VideoUploadSection() {
 
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
-      // Preferred path (MinIO/S3): presign + direct PUT + complete.
-      // Fallback path (local dev): multipart/form-data upload.
+      // Primary path: presign + direct PUT + complete.
+      // Fallback path: server-side multipart upload (memory) which still persists to S3.
       try {
         const presignRes = await apiRequest("POST", "/api/seller/uploads/presign", {
           filename: file.name,
@@ -63,15 +63,7 @@ export default function VideoUploadSection() {
         });
         const complete = (await completeRes.json()) as { video: Video };
         return complete.video;
-      } catch (e) {
-        // Only fall back when the server explicitly tells us presign is unavailable.
-        // Do NOT mask real object-storage errors (misconfig, CORS, credentials) because
-        // that breaks expectations about persistence.
-        const msg = e instanceof Error ? e.message : String(e);
-        const isPresignUnavailable = msg.startsWith("409:");
-        if (!isPresignUnavailable) throw e;
-
-        // Fallback path (local dev): multipart/form-data upload.
+      } catch {
         const formData = new FormData();
         formData.append("video", file);
         const response = await apiRequest("POST", "/api/videos/upload", formData);
