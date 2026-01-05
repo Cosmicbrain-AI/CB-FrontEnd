@@ -48,6 +48,19 @@ Fields (conceptual):
 - file location (local disk today; object storage later)
 - metadata (size, mime, duration, fps, etc.)
 
+### Capture (PR0029; primary for raw bundle sales)
+A **Capture** is a first-class grouping of one-or-many Videos plus optional modality files.
+
+It represents a single real-world recording session / task attempt and is the seller-facing unit for:
+- curating raw datasets
+- generating **raw bundles** for sale (PR0030)
+- providing multi-video + multimodal inputs to processing (PR0031)
+
+Key properties:
+- owned by a single seller
+- contains multiple camera views (via `viewTag`: `pov`, `front`, `overhead`, `wrist`, …)
+- can attach modality files (MVP: glove tracking CSV, hand pose NPZ)
+
 ### ProcessingRun
 Represents a **versioned pipeline execution** for some uploaded inputs.
 
@@ -77,6 +90,13 @@ This section consolidates prior episode/bundle data-model guidance.
 - That episode is represented by a canonical file:
   - `runs/<runId>/dataset/episodes.json`
 - Marketplace “Episodes” UI must reflect this file (no synthetic placeholders).
+
+### Capture → Episode mapping (important)
+An **Episode** is the canonical dataset datapoint as represented in `dataset/episodes.json`.
+
+In the Capture-first model:
+- A Capture may map to **one** Episode (simple case) or **many** Episodes (segmentation, multi-take, variations).
+- Raw capture bundles (PR0030) must still ship a `dataset/episodes.json` so buyers have a stable index format.
 
 ### Definitions (target)
 
@@ -108,6 +128,10 @@ A **Bundle** is what buyers download. It should contain:
 - artifacts referenced by the index
 - provenance (`inputs/metadata.json`, `qc/*`, etc.)
 
+Bundle types:
+- **Raw capture bundle (PR0030):** includes raw capture videos + modality files + metadata, plus a minimal `dataset/episodes.json` index.
+- **Processed run bundle (PR0031):** follows the run artifact contract (`docs/ARTIFACT_CONTRACT.md`).
+
 ### Recommended evolution (Phase II+)
 
 #### Data model direction
@@ -127,14 +151,14 @@ To support “multiple episodes per listing” and “bundling across runs”, w
 
 Seller workflow steps:
 1) Upload video (Raw Videos)
-2) Process → Run (Processing Runs)
-3) Inspect Run
-   - preview input + replay
-   - QC snapshot
-   - episode(s) produced
-4) Create Listing
-   - choose bundle contents (episodes/variations/raw)
-   - set title/price/tags
+2) Create Capture (multi-video + modalities)
+3) Create raw Bundle from Capture (primary sale)
+4) Create Listing from raw Bundle → publish
+
+Optional processed path (secondary sale):
+5) Process Capture → Run
+6) Inspect Run (QC snapshot, preview replay, episodes)
+7) Create Listing from processed Bundle
 
 Future: “Bundle Builder” UX:
 - Left rail: Runs / Episodes / Variations

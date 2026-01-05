@@ -4,7 +4,7 @@ This folder contains documentation for the Phase I **MVP demo** and the PR-by-PR
 
 Start with the MVP-facing roadmap + quality audit:
 - `PR_ROADMAP_NEXT_20.md`
-- `CODE_QUALITY_AUDIT.md`
+  - includes an inlined **Code quality notes** section (we do not maintain a separate audit doc)
 
 If you are new to the repo, start here:
 
@@ -15,7 +15,7 @@ If you are new to the repo, start here:
    - `PR_ROADMAP_NEXT_20.md`
 
 3) **Code quality audit (what we’re cleaning up next)**
-   - `CODE_QUALITY_AUDIT.md`
+   - See `PR_ROADMAP_NEXT_20.md` → “Code quality notes”
 
 4) **Architecture + definitions**
    - `ARCHITECTURE.md`

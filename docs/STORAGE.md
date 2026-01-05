@@ -52,10 +52,18 @@ We standardize blob keys so local disk and object storage share the same layout:
 
 ```
 tenants/<ownerUserId>/uploads/<videoId>/original.mp4
+tenants/<ownerUserId>/captures/<captureId>/metadata.json
+tenants/<ownerUserId>/captures/<captureId>/videos/<videoId>__<viewTag>.mp4
+tenants/<ownerUserId>/captures/<captureId>/modalities/<kind>/<artifactId>
 tenants/<ownerUserId>/runs/<runId>/inputs/original.mp4
 tenants/<ownerUserId>/runs/<runId>/dataset/episodes.json
 tenants/<ownerUserId>/bundles/<bundleId>/bundle.zip
 ```
+
+Notes:
+- **Captures (PR0029)** are the system-of-record for raw bundle generation (PR0030).
+- `viewTag` is a normalized camera/view label (`pov`, `front`, `overhead`, `wrist`, ...).
+- Modalities (MVP): glove CSV and hand pose NPZ.
 
 ## Upload + download strategy
 

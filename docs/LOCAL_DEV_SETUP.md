@@ -4,9 +4,9 @@ This repo is built as a full-stack TypeScript app:
 
 - React (Vite) frontend
 - Express API server
-- Postgres via Drizzle (wired; optional via `STORAGE_BACKEND=db`)
+- Postgres via Drizzle (required)
 - SuperTokens self-hosted auth (wired in PR0004)
-- Object storage (planned): AWS S3 in hosted envs + MinIO locally
+- Object storage: AWS S3 in hosted envs + MinIO locally
 
 This doc is written so any dev can get productive quickly.
 
@@ -132,15 +132,14 @@ Optional (recommended) to avoid reversible IP hashes:
 ANALYTICS_IP_HASH_SECRET=<random-secret>
 ```
 
-For now, the server defaults to in-memory storage, but DB-backed storage is available:
+Database (required):
 
-- `STORAGE_BACKEND=memory|db`
-- `DATABASE_URL=postgres://...` (required when `STORAGE_BACKEND=db`)
+- `DATABASE_URL=postgres://...`
 - `SUPERTOKENS_CONNECTION_URI=http://localhost:3567`
 - `SUPERTOKENS_API_KEY=...` (if configured)
 
 Blob storage (data plane) configuration (placeholders only):
-- `BLOB_BACKEND=local|s3`
+- `BLOB_BACKEND=s3`
 - `S3_BUCKET=...`
 - `AWS_REGION=...`
 - `S3_ENDPOINT=...` (MinIO)
@@ -165,7 +164,6 @@ docker compose up -d postgres
 Then set in `.env`:
 
 ```bash
-STORAGE_BACKEND=db
 DATABASE_URL=postgres://cb:cb@localhost:5432/cb
 ```
 
@@ -223,8 +221,7 @@ npm run build
 ```
 
 Notes:
-- `npm run test` runs Vitest in `NODE_ENV=test`.
-- `npm run smoke` currently aliases `npm run test -- --reporter=verbose`.
+- `npm run test` runs the docker-backed E2E harness (see `scripts/run-e2e.mjs`).
 
 ### E2E (Postgres + SuperTokens) tests
 
@@ -233,7 +230,7 @@ We also maintain a small **auth + DB** E2E test that uses real SuperTokens sessi
 Run it with:
 
 ```bash
-npm run e2e
+npm test
 ```
 
 What it does:
@@ -248,7 +245,7 @@ Logs:
 - If docker ports get stuck, run `npm run e2e:diag` to produce a diagnostic log in `.logs/e2e-diag-*.log`.
 
 Important:
-- `npm run test` **does not** run E2E tests (they are excluded by default). This keeps unit tests fast and avoids requiring Docker.
+- `npm test` is the canonical “staging must be green” command.
 
 ---
 
@@ -257,7 +254,7 @@ Important:
 This is a condensed investor demo runbook co-located with local setup.
 It demonstrates:
 
-**seller → upload → run → listing → purchase → entitlement → download**
+**seller → upload → capture → raw bundle → listing → purchase → entitlement → download**
 
 Phase I uses **mock payments** (no Stripe keys required).
 
@@ -295,9 +292,9 @@ Expected: sellerStatus becomes `approved` and seller can access Seller Portal.
 
 ### B) Seller uploads and publishes a listing
 
-1) Seller uploads `original.mp4`
-2) Seller starts a processing run (simulated in Phase I)
-3) Seller opens run report
+1) Seller uploads one or more videos
+2) Seller creates a Capture (groups videos + optional modalities)
+3) Seller generates a raw bundle from the Capture
 4) Seller clicks “Create Listing” → drafts listing
 5) Seller publishes listing
 
@@ -316,11 +313,11 @@ Expected:
 
 ## Evidence artifacts (what to point at)
 
-- Run folder contract:
-  - local dev: `runs/<runId>/...`
+- Capture assets (raw):
+  - object store: `tenants/<sellerUserId>/captures/<captureId>/...`
+- Run folder contract (processed):
   - object store: `tenants/<sellerUserId>/runs/<runId>/...`
 - Bundle:
-  - local dev: `runs/<runId>/bundle/bundle.zip`
   - object store: `tenants/<sellerUserId>/bundles/<bundleId>/bundle.zip`
   - `manifest.json`
   - `checksums.txt`
