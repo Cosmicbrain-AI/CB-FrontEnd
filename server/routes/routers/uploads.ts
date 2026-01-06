@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import multer from "multer";
+import { Readable, Transform } from "node:stream";
 
 import { storage } from "../../storage";
 import { getErrorMessage } from "../../errors";
@@ -9,6 +10,8 @@ import { insertVideoSchema, updateVideoSchema } from "@shared/schema";
 import { requireActorUserId } from "../../auth/actor";
 import { requireApprovedSeller } from "../../auth/seller";
 import { trackEvent } from "../../observability/analytics";
+
+const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
 function inferVideoMimeFromFilename(filename: string): string | null {
   const lower = filename.toLowerCase();
@@ -32,7 +35,7 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
   // we accept multipart upload into memory and immediately upload to S3.
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 500 * 1024 * 1024 },
+    limits: { fileSize: MAX_UPLOAD_BYTES },
     fileFilter: (_req, file, cb) => {
       const allowedMimes = [
         "video/mp4",
@@ -49,6 +52,35 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
       }
     },
   });
+
+  const importPresignedGetSchema = (reqBody: any) => {
+    const urlsRaw = reqBody?.urls ?? reqBody?.url;
+    const urls = Array.isArray(urlsRaw) ? urlsRaw : urlsRaw ? [urlsRaw] : [];
+    return {
+      urls: urls.map((u) => String(u)).filter(Boolean),
+      originalName: reqBody?.originalName ? String(reqBody.originalName) : null,
+      contentType: reqBody?.contentType ? String(reqBody.contentType) : null,
+    };
+  };
+
+  function byteLimitTransform(limitBytes: number, onLimitExceeded: () => void): Transform {
+    let seen = 0;
+    return new Transform({
+      transform(chunk, _enc, cb) {
+        seen += Buffer.byteLength(chunk);
+        if (seen > limitBytes) {
+          try {
+            onLimitExceeded();
+          } catch {
+            // ignore
+          }
+          cb(new Error(`File too large (max ${(limitBytes / 1024 / 1024).toFixed(0)}MB)`));
+          return;
+        }
+        cb(null, chunk);
+      },
+    });
+  }
 
   // Seller: presign an upload to S3/MinIO (direct browser PUT)
   app.post("/api/seller/uploads/presign", async (req, res) => {
@@ -89,6 +121,155 @@ export async function registerUploadsRoutes(app: Express): Promise<void> {
 
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
       return res.json({ videoId: video.id, key, putUrl, expiresAt });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  /**
+   * Seller: import a video from a presigned GET URL (PR0030).
+   *
+   * This is the inverse of our direct-to-S3 PUT flow:
+   * - seller provides a time-limited URL (e.g. S3 presigned GET)
+   * - server streams bytes into our canonical blobstore key
+   * - server creates/updates the `videos` DB row
+   */
+  app.post("/api/seller/uploads/import/presigned-get", async (req, res) => {
+    const blobStore = getBlobStore();
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const parsed = importPresignedGetSchema(req.body ?? {});
+      if (!parsed.urls.length) return res.status(400).json({ message: "Missing url(s)" });
+      if (parsed.urls.length > 10) return res.status(400).json({ message: "Too many URLs (max 10)" });
+
+      const results: any[] = [];
+      for (const urlStr of parsed.urls) {
+        let createdVideoId: number | null = null;
+        let plannedKey: string | null = null;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 60_000);
+
+        try {
+          const u = new URL(urlStr);
+          if (u.protocol !== "https:" && u.protocol !== "http:") {
+            throw Object.assign(new Error(`Unsupported URL protocol: ${u.protocol}`), { status: 400 });
+          }
+
+          const inferredName = decodeURIComponent(u.pathname.split("/").pop() || "imported.mp4");
+          const originalName = parsed.originalName ?? inferredName;
+
+          const inferredMime = inferVideoMimeFromFilename(originalName);
+          const requestedContentType = parsed.contentType ?? inferredMime ?? "application/octet-stream";
+
+          const insert = insertVideoSchema.safeParse({
+            ownerUserId: sellerUserId,
+            filename: "original.mp4",
+            originalName,
+            size: 0,
+            mimetype: requestedContentType,
+            blobKey: null,
+          });
+          if (!insert.success) {
+            throw Object.assign(new Error("Invalid import request"), { status: 400, errors: insert.error.issues });
+          }
+
+          const created = await storage.createVideo(insert.data);
+          createdVideoId = created.id;
+
+          plannedKey = videoUploadObjectKey({ sellerUserId, videoId: created.id });
+          await storage.updateVideoById(created.id, { blobKey: plannedKey } as any);
+
+          // eslint-disable-next-line no-await-in-loop
+          const upstream = await fetch(urlStr, {
+            method: "GET",
+            redirect: "follow",
+            signal: controller.signal,
+          });
+          if (!upstream.ok) {
+            const text = await upstream.text().catch(() => "");
+            throw Object.assign(new Error(`Upstream download failed: ${upstream.status} ${text || upstream.statusText}`), {
+              status: 502,
+            });
+          }
+          if (!upstream.body) {
+            throw Object.assign(new Error("Upstream response missing body"), { status: 502 });
+          }
+
+          const lenHeader = upstream.headers.get("content-length");
+          const len = lenHeader ? Number(lenHeader) : NaN;
+          if (Number.isFinite(len) && len > MAX_UPLOAD_BYTES) {
+            throw Object.assign(new Error(`File too large (max ${(MAX_UPLOAD_BYTES / 1024 / 1024).toFixed(0)}MB)`), {
+              status: 413,
+            });
+          }
+
+          const upstreamContentType = upstream.headers.get("content-type") || undefined;
+          const finalContentType = upstreamContentType || requestedContentType;
+
+          const upstreamNodeStream = Readable.fromWeb(upstream.body as any);
+          const limited = byteLimitTransform(MAX_UPLOAD_BYTES, () => controller.abort());
+          const body = upstreamNodeStream.pipe(limited);
+
+          await blobStore.putObject({ key: plannedKey, body, contentType: finalContentType });
+
+          const head = await blobStore.headObject(plannedKey);
+          const patch = updateVideoSchema.safeParse({
+            blobKey: plannedKey,
+            size: head.size ?? 0,
+            mimetype: head.contentType ?? finalContentType,
+          });
+          if (!patch.success) {
+            throw Object.assign(new Error("Invalid video update"), { status: 400, errors: patch.error.issues });
+          }
+          const updated = await storage.updateVideoById(created.id, patch.data as any);
+
+          await trackEvent({
+            req,
+            res,
+            eventName: "upload_completed",
+            subjectType: "video",
+            subjectId: String(created.id),
+            properties: {
+              blobKey: plannedKey,
+              size: head.size,
+              contentType: head.contentType,
+              uploadMode: "import-presigned-get",
+              sourceUrlHost: new URL(urlStr).host,
+            },
+          });
+
+          results.push({ ok: true, video: updated ?? created });
+        } catch (e: any) {
+          const status = e?.status ?? 500;
+
+          // Best-effort cleanup: delete DB row and any partially-uploaded object.
+          try {
+            if (createdVideoId) await storage.deleteVideo(createdVideoId);
+          } catch {
+            // ignore
+          }
+          if (plannedKey) {
+            try {
+              await blobStore.deleteObject(plannedKey);
+            } catch {
+              // ignore
+            }
+          }
+
+          results.push({ ok: false, url: urlStr, status, message: getErrorMessage(e) });
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      // If single URL, preserve ergonomic response.
+      if (results.length === 1) {
+        const r = results[0];
+        if (!r.ok) return res.status(r.status ?? 500).json({ message: r.message, url: r.url });
+        return res.json({ video: r.video });
+      }
+      return res.json({ results });
     } catch (error) {
       const status = (error as any)?.status ?? 500;
       return res.status(status).json({ message: getErrorMessage(error) });

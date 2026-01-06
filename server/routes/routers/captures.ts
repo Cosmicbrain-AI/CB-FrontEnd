@@ -20,6 +20,11 @@ import {
 import { makeCapturePublicId } from "../../marketplace/publicIds";
 import { isKnownCaptureViewTag } from "@shared/taxonomy";
 import { inferContentTypeFromKeyOrPath } from "../../blobstore/objectContentType";
+import {
+  generateRawCaptureBundleZip,
+  safeCleanupCaptureBundleWorkspace,
+  uploadRawCaptureBundleArtifacts,
+} from "../../marketplace/captureBundler";
 
 const captureCreateSchema = z.object({
   title: z.string().min(3),
@@ -334,5 +339,58 @@ export function registerCaptureRoutes(app: Express) {
       return res.status(status).json({ message: getErrorMessage(error) });
     }
   });
-}
 
+  // Seller: generate a raw bundle from a capture (PR0030)
+  app.post("/api/seller/captures/:publicId/bundles", async (req, res) => {
+    let bundleZipPathForCleanup: string | null = null;
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const publicId = String(req.params.publicId ?? "");
+      const capture = await storage.getCaptureByPublicId(publicId);
+      if (!capture || capture.sellerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      // Idempotent-ish: if a bundle already exists, return it.
+      const existing = await storage.getBundleByCaptureId(capture.id);
+      if (existing && existing.blobKey) {
+        return res.json({ bundle: existing, reused: true });
+      }
+
+      const version = String(req.body?.version ?? "v0.1.0");
+
+      const gen = await generateRawCaptureBundleZip({
+        sellerUserId,
+        capturePublicId: capture.publicId,
+        version,
+      });
+      bundleZipPathForCleanup = gen.bundleZipPath;
+
+      // Create bundle DB row first (stable id for keys)
+      const created = await storage.createBundle({
+        runId: null as any,
+        captureId: gen.captureDbId as any,
+        sourceType: "capture_raw" as any,
+        version,
+        manifest: gen.manifest,
+        totalBytes: gen.manifest.totalBytes,
+      } as any);
+
+      const upload = await uploadRawCaptureBundleArtifacts({
+        sellerUserId,
+        bundleId: created.id,
+        bundleZipPath: gen.bundleZipPath,
+        manifestPath: gen.manifestPath,
+        checksumsPath: gen.checksumsPath,
+      });
+
+      const updated = await storage.updateBundleById(created.id, { blobKey: upload.bundleZipKey } as any);
+      return res.json({ bundle: updated ?? created, reused: false });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    } finally {
+      if (bundleZipPathForCleanup) safeCleanupCaptureBundleWorkspace(bundleZipPathForCleanup);
+    }
+  });
+}

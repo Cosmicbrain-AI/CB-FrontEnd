@@ -65,3 +65,7 @@ export function bundleManifestObjectKey(input: { sellerUserId: string; bundleId:
 export function bundleChecksumsObjectKey(input: { sellerUserId: string; bundleId: number }): string {
   return `tenants/${input.sellerUserId}/bundles/${input.bundleId}/checksums.txt`;
 }
+
+export function bundleEpisodesObjectKey(input: { sellerUserId: string; bundleId: number }): string {
+  return `tenants/${input.sellerUserId}/bundles/${input.bundleId}/dataset/episodes.json`;
+}

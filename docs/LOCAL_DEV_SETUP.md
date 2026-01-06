@@ -254,7 +254,7 @@ Important:
 This is a condensed investor demo runbook co-located with local setup.
 It demonstrates:
 
-**seller → upload → capture → raw bundle → listing → purchase → entitlement → download**
+**seller → upload/import → capture → raw bundle → listing → purchase (mock) → entitlement → download**
 
 Phase I uses **mock payments** (no Stripe keys required).
 
@@ -293,6 +293,10 @@ Expected: sellerStatus becomes `approved` and seller can access Seller Portal.
 ### B) Seller uploads and publishes a listing
 
 1) Seller uploads one or more videos
+   - Option A (default): upload from browser using pre-signed PUT
+   - Option B (simple import): paste a list of **signed download URLs** for videos already hosted elsewhere
+     - Supported sources (Phase I): AWS S3 presigned GET, GCS signed URLs
+     - The server will download and re-upload into our canonical object keys.
 2) Seller creates a Capture (groups videos + optional modalities)
 3) Seller generates a raw bundle from the Capture
 4) Seller clicks “Create Listing” → drafts listing
@@ -321,3 +325,10 @@ Expected:
   - object store: `tenants/<sellerUserId>/bundles/<bundleId>/bundle.zip`
   - `manifest.json`
   - `checksums.txt`
+
+## Notes on Capture vs Run taxonomy (important)
+
+- **Capture** is the seller-curated input grouping (1..N videos + modalities).
+- **Run** is a processing execution over a Capture.
+- Phase I primary sale path is **raw capture bundles** (no processing required).
+- Phase I+ can add processed bundles derived from runs.

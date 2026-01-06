@@ -52,6 +52,30 @@ export function registerMarketplaceRoutes(app: Express) {
       if (!listing) return res.status(404).json({ message: "Not found" });
       const bundle = await storage.getBundle(listing.bundleId);
       if (!bundle) return res.status(404).json({ message: "Not found" });
+
+      // Capture raw listing: redirect to the seller raw video stream (best-effort).
+      if ((bundle as any).sourceType === "capture_raw") {
+        // For Phase I, we don't store a dedicated preview artifact for capture bundles.
+        // We redirect to the first available capture video (POV preferred).
+        if (!(bundle as any).captureId) return res.status(404).json({ message: "Not found" });
+        const capture = await storage.getCaptureById((bundle as any).captureId);
+        if (!capture) return res.status(404).json({ message: "Not found" });
+        const cvs = await storage.listCaptureVideos(capture.id);
+        const preferred = cvs.find((v) => v.viewTag === "pov") ?? cvs[0] ?? null;
+        if (!preferred) return res.status(404).json({ message: "No videos" });
+
+        const video = await storage.getVideo(preferred.videoId);
+        if (!video?.blobKey) return res.status(404).json({ message: "Video missing" });
+        const url = await getBlobStore().getSignedGetUrl({
+          key: video.blobKey,
+          expiresInSeconds: 60 * 10,
+          responseContentType: "video/mp4",
+        });
+        return res.redirect(url);
+      }
+
+      // Processed run listing (existing)
+      if (!bundle.runId) return res.status(404).json({ message: "Not found" });
       const run = await storage.getProcessingRun(bundle.runId);
       if (!run) return res.status(404).json({ message: "Not found" });
 

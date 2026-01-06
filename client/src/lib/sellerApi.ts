@@ -86,6 +86,19 @@ export async function createListingFromRun(input: {
   return (await res.json()) as { listing: SellerListing };
 }
 
+export async function createListingFromCapture(input: {
+  capturePublicId: string;
+  title?: string;
+  priceCents?: number;
+  description?: string;
+  robotsSupported?: string[];
+  tags?: string[];
+  skills?: string[];
+}) {
+  const res = await apiRequest("POST", "/api/seller/listings", input);
+  return (await res.json()) as { listing: SellerListing };
+}
+
 export async function updateListing(publicId: string, patch: Partial<SellerListing>) {
   const res = await apiRequest("PATCH", `/api/seller/listings/${publicId}`, patch);
   return (await res.json()) as { listing: SellerListing | null };
@@ -151,4 +164,29 @@ export async function completeCaptureModalityUpload(input: { capturePublicId: st
     `/api/seller/captures/${input.capturePublicId}/modalities/${input.modalityId}/complete`,
   );
   return (await res.json()) as { modality: SellerCaptureModality };
+}
+
+export async function generateRawBundleForCapture(input: { capturePublicId: string; version?: string }) {
+  const res = await apiRequest("POST", `/api/seller/captures/${input.capturePublicId}/bundles`, {
+    version: input.version ?? "v0.1.0",
+  });
+  return (await res.json()) as { bundle: any; reused: boolean };
+}
+
+export async function importVideoFromPresignedGet(input: {
+  url: string;
+  originalName?: string;
+  contentType?: string;
+}) {
+  const res = await apiRequest("POST", "/api/seller/uploads/import/presigned-get", input);
+  return (await res.json()) as { video: any };
+}
+
+export async function importVideosFromPresignedGet(input: {
+  urls: string[];
+  originalName?: string;
+  contentType?: string;
+}) {
+  const res = await apiRequest("POST", "/api/seller/uploads/import/presigned-get", input);
+  return (await res.json()) as { results: Array<{ ok: boolean; video?: any; url?: string; message?: string }> };
 }

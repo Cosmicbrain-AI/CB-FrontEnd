@@ -111,7 +111,7 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
   });
 
   test(
-    "seller -> apply -> admin approves -> upload -> run -> listing -> buyer checkout -> download",
+    "seller -> apply -> admin approves -> upload -> capture -> raw bundle -> listing -> buyer checkout -> download",
     async () => {
     // Make seller/buyer accounts unique per run to avoid cross-test contamination
     // when docker volumes persist between runs.
@@ -263,42 +263,16 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
       expect(res.body.modality.bytes).toBeGreaterThan(0);
     }
 
-    // 7) Seller creates a processing job and waits for run
-    let runId: string;
+    // 7) Seller generates a raw bundle from capture
     {
       const res = await seller
-        .post("/api/jobs/synthetic")
+        .post(`/api/seller/captures/${capturePublicId}/bundles`)
         .set(ST_HEADERS)
-        .send({ videoId, parameters: { prompt: "e2e" } });
+        .send({ version: "v0.1.0" });
       expect(res.status).toBe(200);
+      expect(res.body.bundle).toBeTruthy();
+      expect(typeof res.body.bundle.blobKey).toBe("string");
     }
-    {
-      runId = await waitForTruthy({
-        name: "processing run",
-        timeoutMs: 30_000,
-        intervalMs: 250,
-        getValue: async () => {
-          const runsRes = await seller.get("/api/seller/runs").set(ST_HEADERS);
-          expect(runsRes.status).toBe(200);
-          const runs = runsRes.body?.runs ?? [];
-          const run = runs.find((r: any) => r.sourceVideoId === videoId);
-          return run?.runId ? String(run.runId) : null;
-        },
-      });
-    }
-
-    // IMPORTANT: the run can exist before the bundle row is committed.
-    // The listing-creation endpoint requires the bundle to exist.
-    await waitForTruthy({
-      name: "run bundle",
-      timeoutMs: 30_000,
-      intervalMs: 250,
-      getValue: async () => {
-        const res = await seller.get(`/api/seller/runs/${runId}`).set(ST_HEADERS);
-        expect(res.status).toBe(200);
-        return res.body?.bundle ? res.body.bundle : null;
-      },
-    });
 
     // 8) Seller creates + publishes listing
     let listingPublicId: string;
@@ -307,7 +281,7 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
         .post("/api/seller/listings")
         .set(ST_HEADERS)
         .send({
-          runId,
+          capturePublicId,
           title: "G1 | Pick & place | kitchen | pov | e2e",
           priceCents: 1000,
           description: "E2E listing description long enough to satisfy publish requirements.",

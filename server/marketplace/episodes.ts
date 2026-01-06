@@ -3,6 +3,7 @@ import type { EpisodeSummary } from "@shared/marketplace";
 import { storage } from "../storage";
 import { getBlobStore } from "../blobstore";
 import { runArtifactObjectKey } from "../blobstore/keys";
+import { bundleEpisodesObjectKey } from "../blobstore/keys";
 import fs from "fs";
 import path from "path";
 
@@ -59,6 +60,23 @@ export async function getEpisodesForListing(listingId: string): Promise<EpisodeS
   // Source of truth for Phase I+ is `runs/<runId>/dataset/episodes.json`.
   const bundle = await storage.getBundle(listing.bundleId);
   if (!bundle) return null;
+
+  // Capture raw bundle path: load episodes from bundle-sidecar.
+  if ((bundle as any).sourceType === "capture_raw") {
+    try {
+      const key = bundleEpisodesObjectKey({ sellerUserId: listing.sellerUserId, bundleId: bundle.id });
+      const buf = await getBlobStore().getObjectBuffer(key);
+      const parsed = JSON.parse(buf.toString("utf8")) as any;
+      const episodes = Array.isArray(parsed?.episodes) ? parsed.episodes : null;
+      if (episodes) return episodes as EpisodeSummary[];
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  // Processed run bundle path (legacy): load episodes from run artifacts.
+  if (!bundle.runId) return null;
   const run = await storage.getProcessingRun(bundle.runId);
   if (!run) return null;
 

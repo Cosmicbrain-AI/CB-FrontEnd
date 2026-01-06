@@ -71,6 +71,13 @@ Capture-first invariants:
 - A raw bundle is generated from a `Capture` without requiring a processing run.
 - A processed bundle is generated from a `Run` that references a `Capture`.
 
+Upload/import invariants:
+- Videos may originate from browser upload (pre-signed PUT) or import (seller pre-signed GET URLs).
+- Regardless of origin, videos are persisted under canonical keys owned by our platform.
+
+Import note (Phase I):
+- Signed URL imports are supported for both **S3 presigned GET** and **GCS signed URL** downloads.
+
 ---
 
 ## 4) Artifact pipeline (filesystem/object-store contract)

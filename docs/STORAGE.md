@@ -75,6 +75,21 @@ We will use direct-to-S3 uploads (pre-signed PUT) as the default Phase I flow:
 2) Browser uploads the file directly to S3/MinIO
 3) Browser calls a “complete” endpoint so the backend can `HEAD` the object and persist metadata
 
+### Imports: seller-provided pre-signed GET URLs (MVP)
+
+Some sellers already have data stored in their own buckets.
+For Phase I, we support a simple import flow:
+
+1) Seller pastes a list of **signed download URLs** for video objects
+   - Supported sources (Phase I):
+     - AWS S3 presigned GET
+     - GCS signed URL downloads
+2) Backend downloads each URL and re-uploads the bytes into our canonical object keys:
+   `tenants/<sellerUserId>/uploads/<videoId>/original.mp4`
+3) Imported videos can be attached to Captures and bundled/sold normally.
+
+Future (advanced): STS AssumeRole for bucket+prefix imports without pre-signed URLs.
+
 ### Downloads: entitlement-gated (signed URL)
 
 Golden rule:

@@ -137,6 +137,9 @@ Key design rules:
 Test plan:
 - `npm run test`
 
+Status:
+- ✅ Implemented and merged into `staging` (Capture tables + seller APIs + modality presign/complete + E2E coverage).
+
 ### PR 0030: Raw capture bundle generation + listing/purchase/download (primary sale)
 
 Goal: sell bundles made from **one or many videos** (+ modalities) without requiring processing.
@@ -171,6 +174,40 @@ Notes:
 Test plan:
 - `npm run test`
 - `npm run e2e:s3`
+
+Implementation notes (authoritative for PR0030):
+- Keep **Capture** and **Run** separate:
+  - Capture = seller-curated input grouping (multi-video + modalities)
+  - Run = processing execution over a capture (Phase I+)
+- PR0030 ships the **raw capture bundle** path only (no processing required).
+- Bundle sources:
+  - `capture_raw`: bundle.zip assembled directly from capture assets
+  - `run_processed`: existing bundle.zip assembled from run artifacts
+- New upload source (Phase I): seller can import by pasting a list of **pre-signed GET URLs** (simple mode).
+  - Future (advanced): STS AssumeRole (seller-provided roleArn + externalId) to list/copy from seller bucket+prefix.
+
+Acceptance criteria (tight):
+1) Seller can generate `bundle.zip` from a Capture following `docs/ARTIFACT_CONTRACT.md` raw layout.
+2) Seller can create + publish a listing from that capture bundle.
+3) Buyer can purchase (mock) and obtain an entitlement.
+4) Buyer signed download returns a pre-signed GET URL to the capture bundle.zip.
+5) Marketplace preview + episodes endpoints work for capture-based listings.
+6) Seller UI can initiate raw bundle generation from:
+   - `/seller/captures` page
+   - `/seller/bundles` (Asset Library) via a shared modal
+
+Status:
+- ✅ Implemented on branch `task/0030-raw-capture-bundles-import` (pending merge into `staging`).
+
+Notes (what shipped in PR0030):
+- Raw capture bundle generation endpoint (`POST /api/seller/captures/:publicId/bundles`)
+- Listing creation supports `capturePublicId` in addition to `runId`
+- Marketplace episodes + preview support capture-based listings
+- Import from signed URLs (presigned GET) added for Phase I imports
+
+Follow-ups (next PRs after PR0030 merge):
+- PR0031: Capture Detail page (seller curation UX) + bundle status/download
+- PR0032: Buyer UX improvements for capture listings (multi-preview, file tree, modalities visibility)
 
 ### PR 0031: Processed bundle from capture (secondary sale)
 

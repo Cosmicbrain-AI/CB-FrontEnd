@@ -1,6 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Boxes, Play, FileText, Upload, Trash2, Cpu, Eye } from "lucide-react";
+import { Boxes, Play, FileText, Trash2, Cpu, Eye, Link2 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 
 import { SellerPortalLayout } from "@/components/seller-portal-layout";
@@ -18,6 +18,7 @@ import { IndeterminateProgress } from "@/components/ui/indeterminate-progress";
 import { ProcessVideoDialog } from "@/components/process-video-dialog";
 import { withDevAuthQuery } from "@/lib/devAuth";
 import VideoUploadSection from "@/components/video-upload-section";
+import { ImportVideoFromUrlDialog } from "@/components/import-video-from-url-dialog";
 import {
   Dialog,
   DialogContent,
@@ -30,6 +31,7 @@ export default function SellerAssetLibraryPage() {
   const [processDialogOpen, setProcessDialogOpen] = useState(false);
   const [processTarget, setProcessTarget] = useState<{ videoId: number; name: string } | null>(null);
   const [previewTarget, setPreviewTarget] = useState<Video | null>(null);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
   const { toast } = useToast();
   const [location, setLocation] = useLocation();
 
@@ -244,7 +246,13 @@ export default function SellerAssetLibraryPage() {
             <VideoUploadSection />
             <Card>
               <CardHeader>
-                <CardTitle>Uploaded Videos</CardTitle>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle>Uploaded Videos</CardTitle>
+                  <Button size="sm" variant="outline" onClick={() => setImportDialogOpen(true)}>
+                    <Link2 className="mr-2 h-4 w-4" />
+                    Import from URL
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent>
                 {videos.length === 0 ? (
@@ -463,6 +471,8 @@ export default function SellerAssetLibraryPage() {
              </div>
            </TabsContent>
         </Tabs>
+
+        <ImportVideoFromUrlDialog open={importDialogOpen} onOpenChange={setImportDialogOpen} />
       </div>
     </SellerPortalLayout>
   );

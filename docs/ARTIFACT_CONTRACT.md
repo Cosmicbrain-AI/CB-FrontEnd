@@ -214,6 +214,14 @@ Notes:
 - `capture/metadata.json` is the system-of-record metadata snapshot needed to interpret the bundle.
 - This raw layout is intentionally separate from the run contract; processed bundles should follow the run layout.
 
+Implementation note (Phase I):
+- If the system does not yet have a stable `videoPublicId`, the bundle may name videos using:
+  `video_<videoId>__<viewTag>.mp4`.
+  This is still deterministic and buyer-friendly.
+
+Implementation note (current PR0030 code):
+- We currently name raw-capture videos as: `video_<videoId>__<viewTag>.mp4`.
+
 ---
 
 ## 8) Dataset library layout (partner/category taxonomy) and mapping

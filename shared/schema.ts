@@ -145,7 +145,12 @@ export const processingRuns = pgTable("processing_runs", {
 
 export const bundles = pgTable("bundles", {
   id: serial("id").primaryKey(),
-  runId: integer("run_id").references(() => processingRuns.id).notNull(),
+  // Exactly one of (runId, captureId) should be set.
+  // - runId: processed bundle (derived from processing run artifacts)
+  // - captureId: raw bundle (derived directly from capture assets)
+  runId: integer("run_id").references(() => processingRuns.id),
+  captureId: integer("capture_id").references(() => captures.id),
+  sourceType: text("source_type").notNull().default("run_processed"), // run_processed | capture_raw
   version: text("version").notNull(),
   manifest: jsonb("manifest").notNull(),
   // S3/MinIO object key to bundle.zip.

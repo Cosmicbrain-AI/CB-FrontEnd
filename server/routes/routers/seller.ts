@@ -19,6 +19,16 @@ import { PRIMARY_ROBOT_ID, isQcTierAtLeast, slugifyForFilename } from "@shared/t
 import type { QcTier } from "@shared/marketplace";
 import { validateListingForPublish } from "../utils/listingValidation";
 
+function inferSceneFromName(name: string): string {
+  const base = String(name ?? "").toLowerCase();
+  if (base.includes("kitchen")) return "kitchen";
+  if (base.includes("warehouse")) return "warehouse";
+  if (base.includes("factory")) return "factory";
+  if (base.includes("lab")) return "lab";
+  if (base.includes("bench") || base.includes("workbench")) return "workbench";
+  return "other";
+}
+
 export function registerSellerRoutes(app: Express) {
   // Seller application (Phase I)
   app.post("/api/seller/apply", async (req, res) => {
@@ -375,63 +385,84 @@ export function registerSellerRoutes(app: Express) {
   app.post("/api/seller/listings", async (req, res) => {
     try {
       const { sellerUserId } = await requireApprovedSeller(req, res);
-      const runId = String(req.body.runId ?? "");
-      const run = await storage.getProcessingRunByRunId(runId);
-      if (!run || run.ownerUserId !== sellerUserId) {
-        return res.status(404).json({ message: "Run not found" });
-      }
 
-      const bundle = await storage.getBundleByRunId(run.id);
-      if (!bundle) {
-        return res.status(409).json({ message: "Run has no bundle yet" });
+      const runId = req.body?.runId ? String(req.body.runId) : null;
+      const capturePublicId = req.body?.capturePublicId ? String(req.body.capturePublicId) : null;
+      if (!runId && !capturePublicId) {
+        return res.status(400).json({ message: "Must provide runId or capturePublicId" });
       }
 
       const publicId = makeListingPublicId("ds");
 
-      const sourceVideo = await storage.getVideo(run.sourceVideoId);
+      if (runId) {
+        const run = await storage.getProcessingRunByRunId(runId);
+        if (!run || run.ownerUserId !== sellerUserId) {
+          return res.status(404).json({ message: "Run not found" });
+        }
 
-      // Minimal "smart default" tags:
-      // - POV is the most common in this MVP
-      // - scene is best-effort inferred from filename
-      const inferredScene = (() => {
-        const base = String(sourceVideo?.originalName ?? "").toLowerCase();
-        if (base.includes("kitchen")) return "kitchen";
-        if (base.includes("warehouse")) return "warehouse";
-        if (base.includes("factory")) return "factory";
-        if (base.includes("lab")) return "lab";
-        if (base.includes("bench") || base.includes("workbench")) return "workbench";
-        return "other";
-      })();
+        const bundle = await storage.getBundleByRunId(run.id);
+        if (!bundle) {
+          return res.status(409).json({ message: "Run has no bundle yet" });
+        }
 
-      const defaultTags = Array.from(new Set(["pov", inferredScene]));
+        const sourceVideo = await storage.getVideo(run.sourceVideoId);
+        const inferredScene = inferSceneFromName(sourceVideo?.originalName ?? "");
+        const defaultTags = Array.from(new Set(["pov", inferredScene]));
 
+        const listing = await storage.createListing({
+          publicId,
+          sellerUserId,
+          bundleId: bundle.id,
+          kind: "dataset",
+          status: "draft",
+          title: req.body.title ?? `G1 | Dataset | ${slugifyForFilename(sourceVideo?.originalName ?? publicId)}`,
+          subtitle: req.body.subtitle ?? "Video → supervision bundle",
+          description: req.body.description ?? "Phase I listing draft.",
+          priceCents: req.body.priceCents ?? 0,
+          currency: "USD",
+          qcTier: run.qcTier,
+          includeOriginalVideo: req.body.includeOriginalVideo ?? true,
+          robotsSupported: req.body.robotsSupported ?? [PRIMARY_ROBOT_ID],
+          tags: req.body.tags ?? defaultTags,
+          skills: req.body.skills ?? [],
+          thumbnailKey: req.body.thumbnailKey ?? "Robot_cutting_onions_chef_7f1761b6",
+          datasetVersion: bundle.version,
+        });
+
+        return res.json({ listing });
+      }
+
+      // Capture path (raw bundle listing)
+      const capture = await storage.getCaptureByPublicId(String(capturePublicId));
+      if (!capture || capture.sellerUserId !== sellerUserId) {
+        return res.status(404).json({ message: "Capture not found" });
+      }
+
+      const bundle = await storage.getBundleByCaptureId(capture.id);
+      if (!bundle) {
+        return res.status(409).json({ message: "Capture has no bundle yet. Generate a raw bundle first." });
+      }
+
+      const defaultTags = Array.from(new Set(["raw", "capture"]));
       const listing = await storage.createListing({
         publicId,
         sellerUserId,
         bundleId: bundle.id,
         kind: "dataset",
         status: "draft",
-        // Require sellers to name things well; we will enforce on publish.
-        // For drafts, still seed a helpful default derived from file name.
-        title: req.body.title ?? `G1 | Dataset | ${slugifyForFilename(sourceVideo?.originalName ?? publicId)}`,
-        subtitle: req.body.subtitle ?? "Video → supervision bundle",
-        description: req.body.description ?? "Phase I listing draft.",
+        title: req.body.title ?? `Raw Capture | ${slugifyForFilename(capture.title ?? publicId)}`,
+        subtitle: req.body.subtitle ?? "Raw multi-video capture bundle",
+        description: req.body.description ?? "Raw capture bundle (no processing).",
         priceCents: req.body.priceCents ?? 0,
         currency: "USD",
-        qcTier: run.qcTier,
-        includeOriginalVideo: req.body.includeOriginalVideo ?? true,
+        qcTier: "Unverified" as any,
+        includeOriginalVideo: true,
         robotsSupported: req.body.robotsSupported ?? [PRIMARY_ROBOT_ID],
         tags: req.body.tags ?? defaultTags,
         skills: req.body.skills ?? [],
         thumbnailKey: req.body.thumbnailKey ?? "Robot_cutting_onions_chef_7f1761b6",
         datasetVersion: bundle.version,
       });
-
-      // Ensure the bundle manifest + zip use the final listing publicId.
-      // This keeps `/api/marketplace/listings/:id/bundle` consistent.
-
-      // TODO(PR0028): Re-generate bundle.zip based on run artifacts in S3.
-      // For now we keep the existing bundle produced by the processor.
 
       return res.json({ listing });
     } catch (error) {

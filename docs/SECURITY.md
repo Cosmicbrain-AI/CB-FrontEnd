@@ -110,6 +110,15 @@ Controls:
 - Validate mime types and basic headers
 - Rate limit upload session creation
 
+### Import security (seller-supplied signed URLs)
+
+Phase I supports importing videos via seller-provided signed download URLs (e.g. S3 presigned GET or GCS signed URLs).
+
+Security considerations:
+- Treat this as **high-risk input** (SSRF surface).
+- Enforce strict byte limits and timeouts.
+- Prefer explicit host allowlisting and block private IP ranges in a follow-up PR.
+
 ---
 
 ## 6) Download security

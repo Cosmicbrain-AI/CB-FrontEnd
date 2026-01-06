@@ -105,6 +105,7 @@ export interface IStorage {
   createBundle(bundle: InsertBundle): Promise<Bundle>;
   getBundle(id: number): Promise<Bundle | undefined>;
   getBundleByRunId(runDbId: number): Promise<Bundle | undefined>;
+  getBundleByCaptureId(captureDbId: number): Promise<Bundle | undefined>;
   updateBundleById(id: number, updates: Partial<Bundle>): Promise<Bundle | undefined>;
 
   createListing(listing: InsertListing): Promise<Listing>;
@@ -492,7 +493,9 @@ export class MemStorage implements IStorage {
     const now = new Date();
     const bundle: Bundle = {
       id,
-      runId: insertBundle.runId,
+      runId: (insertBundle as any).runId ?? null,
+      captureId: (insertBundle as any).captureId ?? null,
+      sourceType: (insertBundle as any).sourceType ?? "run_processed",
       version: insertBundle.version,
       manifest: insertBundle.manifest,
       blobKey: (insertBundle as any).blobKey ?? null,
@@ -509,6 +512,10 @@ export class MemStorage implements IStorage {
 
   async getBundleByRunId(runDbId: number): Promise<Bundle | undefined> {
     return Array.from(this.bundles.values()).find((b) => b.runId === runDbId);
+  }
+
+  async getBundleByCaptureId(captureDbId: number): Promise<Bundle | undefined> {
+    return Array.from(this.bundles.values()).find((b) => b.captureId === captureDbId);
   }
 
   async updateBundleById(id: number, updates: Partial<Bundle>): Promise<Bundle | undefined> {
@@ -1064,6 +1071,12 @@ export class DbStorage implements IStorage {
   async getBundleByRunId(runDbId: number): Promise<Bundle | undefined> {
     const db = getDb();
     const [bundleRow] = await db.select().from(bundles).where(eq(bundles.runId, runDbId)).limit(1);
+    return bundleRow;
+  }
+
+  async getBundleByCaptureId(captureDbId: number): Promise<Bundle | undefined> {
+    const db = getDb();
+    const [bundleRow] = await db.select().from(bundles).where(eq(bundles.captureId, captureDbId)).limit(1);
     return bundleRow;
   }
 
