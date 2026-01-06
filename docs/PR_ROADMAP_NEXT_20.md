@@ -52,7 +52,7 @@ npm run e2e:s3
 
 ---
 
-## PR0025–PR0031 (current top priorities)
+## PR0025–PR0033 (current top priorities)
 
 These PRs are the shortest path to a **publishable MVP demo repo**.
 
@@ -183,7 +183,7 @@ Implementation notes (authoritative for PR0030):
 - Bundle sources:
   - `capture_raw`: bundle.zip assembled directly from capture assets
   - `run_processed`: existing bundle.zip assembled from run artifacts
-- New upload source (Phase I): seller can import by pasting a list of **pre-signed GET URLs** (simple mode).
+- New upload source (Phase I): seller can import by pasting a list of **signed download URLs** (simple mode).
   - Future (advanced): STS AssumeRole (seller-provided roleArn + externalId) to list/copy from seller bucket+prefix.
 
 Acceptance criteria (tight):
@@ -197,7 +197,7 @@ Acceptance criteria (tight):
    - `/seller/bundles` (Asset Library) via a shared modal
 
 Status:
-- ✅ Implemented on branch `task/0030-raw-capture-bundles-import` (pending merge into `staging`).
+- ✅ Implemented and merged into `staging`.
 
 Notes (what shipped in PR0030):
 - Raw capture bundle generation endpoint (`POST /api/seller/captures/:publicId/bundles`)
@@ -209,7 +209,7 @@ Follow-ups (next PRs after PR0030 merge):
 - PR0031: Capture Detail page (seller curation UX) + bundle status/download
 - PR0032: Buyer UX improvements for capture listings (multi-preview, file tree, modalities visibility)
 
-### PR 0031: Processed bundle from capture (secondary sale)
+### PR 0033: Processed bundle from capture (secondary sale)
 
 Goal: optional processing pipeline that takes a capture and produces a processed bundle.
 
