@@ -86,8 +86,11 @@ export interface IStorage {
   getCaptureById(id: number): Promise<Capture | undefined>;
   getCaptureByPublicId(publicId: string): Promise<Capture | undefined>;
   listCapturesBySeller(sellerUserId: string): Promise<Capture[]>;
+  updateCaptureById(id: number, updates: Partial<Capture>): Promise<Capture | undefined>;
 
   addVideoToCapture(input: InsertCaptureVideo): Promise<CaptureVideo>;
+  getCaptureVideoById(id: number): Promise<CaptureVideo | undefined>;
+  updateCaptureVideoById(id: number, updates: Partial<CaptureVideo>): Promise<CaptureVideo | undefined>;
   removeVideoFromCapture(input: { captureId: number; videoId: number }): Promise<void>;
   listCaptureVideos(captureId: number): Promise<CaptureVideo[]>;
 
@@ -373,6 +376,19 @@ export class MemStorage implements IStorage {
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
   }
 
+  async updateCaptureById(id: number, updates: Partial<Capture>): Promise<Capture | undefined> {
+    const existing = this.captures.get(id);
+    if (!existing) return undefined;
+    const updated: Capture = {
+      ...existing,
+      ...updates,
+      description: (updates as any).description === undefined ? existing.description ?? null : (updates as any).description ?? null,
+      updatedAt: new Date(),
+    };
+    this.captures.set(id, updated);
+    return updated;
+  }
+
   async addVideoToCapture(input: InsertCaptureVideo): Promise<CaptureVideo> {
     const id = this.currentCaptureVideoId++;
     const row: CaptureVideo = {
@@ -385,6 +401,24 @@ export class MemStorage implements IStorage {
     };
     this.captureVideos.set(id, row);
     return row;
+  }
+
+  async getCaptureVideoById(id: number): Promise<CaptureVideo | undefined> {
+    return this.captureVideos.get(id);
+  }
+
+  async updateCaptureVideoById(id: number, updates: Partial<CaptureVideo>): Promise<CaptureVideo | undefined> {
+    const existing = this.captureVideos.get(id);
+    if (!existing) return undefined;
+    const updated: CaptureVideo = {
+      ...existing,
+      ...updates,
+      orderIndex:
+        (updates as any).orderIndex === undefined ? (existing.orderIndex ?? 0) : ((updates as any).orderIndex ?? 0),
+      viewTag: (updates as any).viewTag === undefined ? existing.viewTag : String((updates as any).viewTag),
+    };
+    this.captureVideos.set(id, updated);
+    return updated;
   }
 
   async removeVideoFromCapture(input: { captureId: number; videoId: number }): Promise<void> {
@@ -942,6 +976,18 @@ export class DbStorage implements IStorage {
     return db.select().from(captures).where(eq(captures.sellerUserId, sellerUserId)).orderBy(desc(captures.updatedAt));
   }
 
+  async updateCaptureById(id: number, updates: Partial<Capture>): Promise<Capture | undefined> {
+    const db = getDb();
+    const normalized: any = {
+      ...updates,
+      ...((updates as any).description === undefined ? {} : { description: (updates as any).description ?? null }),
+      updatedAt: new Date(),
+    };
+
+    const [row] = await db.update(captures).set(normalized).where(eq(captures.id, id)).returning();
+    return row;
+  }
+
   async addVideoToCapture(input: InsertCaptureVideo): Promise<CaptureVideo> {
     const db = getDb();
     const normalized: InsertCaptureVideo = {
@@ -949,6 +995,24 @@ export class DbStorage implements IStorage {
       orderIndex: input.orderIndex ?? 0,
     };
     const [row] = await db.insert(captureVideos).values(normalized).returning();
+    return row;
+  }
+
+  async getCaptureVideoById(id: number): Promise<CaptureVideo | undefined> {
+    const db = getDb();
+    const [row] = await db.select().from(captureVideos).where(eq(captureVideos.id, id)).limit(1);
+    return row;
+  }
+
+  async updateCaptureVideoById(id: number, updates: Partial<CaptureVideo>): Promise<CaptureVideo | undefined> {
+    const db = getDb();
+    const normalized: any = {
+      ...updates,
+      ...((updates as any).orderIndex === undefined ? {} : { orderIndex: (updates as any).orderIndex ?? 0 }),
+      ...((updates as any).viewTag === undefined ? {} : { viewTag: String((updates as any).viewTag) }),
+    };
+
+    const [row] = await db.update(captureVideos).set(normalized).where(eq(captureVideos.id, id)).returning();
     return row;
   }
 

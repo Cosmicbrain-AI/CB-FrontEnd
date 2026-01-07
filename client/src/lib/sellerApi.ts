@@ -1,4 +1,17 @@
 import { apiRequest } from "./queryClient";
+import { withDevAuthQuery } from "./devAuth";
+
+export type SellerBundle = {
+  id: number;
+  runId: number | null;
+  captureId: number | null;
+  sourceType: "run_processed" | "capture_raw" | string;
+  version: string;
+  manifest: unknown;
+  blobKey: string | null;
+  totalBytes: number;
+  createdAt: string;
+};
 
 export type SellerRun = {
   id: number;
@@ -77,6 +90,17 @@ export type SellerCaptureModality = {
   updatedAt: string;
 };
 
+export type SellerVideo = {
+  id: number;
+  ownerUserId: string | null;
+  filename: string;
+  originalName: string;
+  size: number;
+  mimetype: string;
+  blobKey: string | null;
+  uploadedAt: string;
+};
+
 export async function createListingFromRun(input: {
   runId: string;
   title?: string;
@@ -130,6 +154,16 @@ export async function getCapture(publicId: string) {
   };
 }
 
+export async function updateCapture(publicId: string, patch: { title?: string; description?: string | null }) {
+  const res = await apiRequest("PATCH", `/api/seller/captures/${publicId}`, patch);
+  return (await res.json()) as { capture: SellerCapture };
+}
+
+export async function listSellerVideos() {
+  const res = await apiRequest("GET", "/api/seller/videos");
+  return (await res.json()) as { videos: SellerVideo[] };
+}
+
 export async function attachVideoToCapture(input: {
   capturePublicId: string;
   videoId: number;
@@ -142,6 +176,38 @@ export async function attachVideoToCapture(input: {
     orderIndex: input.orderIndex,
   });
   return (await res.json()) as { captureVideo: SellerCaptureVideo };
+}
+
+export async function detachVideoFromCapture(input: { capturePublicId: string; videoId: number }) {
+  const res = await apiRequest("DELETE", `/api/seller/captures/${input.capturePublicId}/videos/${input.videoId}`);
+  return (await res.json()) as { ok: boolean };
+}
+
+export async function updateCaptureVideo(input: {
+  capturePublicId: string;
+  captureVideoId: number;
+  viewTag?: string;
+  orderIndex?: number;
+}) {
+  const res = await apiRequest(
+    "PATCH",
+    `/api/seller/captures/${input.capturePublicId}/videos/${input.captureVideoId}`,
+    {
+      ...(input.viewTag === undefined ? {} : { viewTag: input.viewTag }),
+      ...(input.orderIndex === undefined ? {} : { orderIndex: input.orderIndex }),
+    },
+  );
+  return (await res.json()) as { captureVideo: SellerCaptureVideo };
+}
+
+export async function reorderCaptureVideos(input: {
+  capturePublicId: string;
+  orderedIds: number[];
+}) {
+  const res = await apiRequest("POST", `/api/seller/captures/${input.capturePublicId}/videos/reorder`, {
+    orderedIds: input.orderedIds,
+  });
+  return (await res.json()) as { videos: SellerCaptureVideo[] };
 }
 
 export async function presignCaptureModalityUpload(input: {
@@ -170,7 +236,24 @@ export async function generateRawBundleForCapture(input: { capturePublicId: stri
   const res = await apiRequest("POST", `/api/seller/captures/${input.capturePublicId}/bundles`, {
     version: input.version ?? "v0.1.0",
   });
-  return (await res.json()) as { bundle: any; reused: boolean };
+  return (await res.json()) as { bundle: SellerBundle; reused: boolean };
+}
+
+export async function getRawBundleForCapture(input: { capturePublicId: string }) {
+  const res = await apiRequest("GET", `/api/seller/captures/${input.capturePublicId}/bundle`);
+  return (await res.json()) as { bundle: SellerBundle | null };
+}
+
+export function getCaptureBundleDownloadUrl(capturePublicId: string): string {
+  return withDevAuthQuery(`/api/seller/captures/${capturePublicId}/bundle.zip`);
+}
+
+export function getSellerVideoFileUrl(videoId: number): string {
+  return withDevAuthQuery(`/api/seller/videos/${videoId}/file`);
+}
+
+export function getCaptureModalityFileUrl(input: { capturePublicId: string; modalityId: number }): string {
+  return withDevAuthQuery(`/api/seller/captures/${input.capturePublicId}/modalities/${input.modalityId}/file`);
 }
 
 export async function importVideoFromPresignedGet(input: {
@@ -179,7 +262,7 @@ export async function importVideoFromPresignedGet(input: {
   contentType?: string;
 }) {
   const res = await apiRequest("POST", "/api/seller/uploads/import/presigned-get", input);
-  return (await res.json()) as { video: any };
+  return (await res.json()) as { video: SellerVideo };
 }
 
 export async function importVideosFromPresignedGet(input: {
@@ -188,5 +271,7 @@ export async function importVideosFromPresignedGet(input: {
   contentType?: string;
 }) {
   const res = await apiRequest("POST", "/api/seller/uploads/import/presigned-get", input);
-  return (await res.json()) as { results: Array<{ ok: boolean; video?: any; url?: string; message?: string }> };
+  return (await res.json()) as {
+    results: Array<{ ok: boolean; video?: SellerVideo; url?: string; status?: number; message?: string }>;
+  };
 }

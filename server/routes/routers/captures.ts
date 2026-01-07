@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 
 import { z } from "zod";
 
@@ -17,6 +17,7 @@ import {
   insertCaptureVideoSchema,
   updateCaptureModalitySchema,
 } from "@shared/schema";
+import type { Capture, CaptureVideo } from "@shared/schema";
 import { makeCapturePublicId } from "../../marketplace/publicIds";
 import { isKnownCaptureViewTag } from "@shared/taxonomy";
 import { inferContentTypeFromKeyOrPath } from "../../blobstore/objectContentType";
@@ -31,10 +32,26 @@ const captureCreateSchema = z.object({
   description: z.string().optional(),
 });
 
+const captureUpdateSchema = z.object({
+  title: z.string().min(3).optional(),
+  description: z.string().optional().nullable(),
+});
+
 const attachVideoSchema = z.object({
   videoId: z.number().int().positive(),
   viewTag: z.string().min(1),
   orderIndex: z.number().int().min(0).optional(),
+});
+
+const updateCaptureVideoSchema = z.object({
+  viewTag: z.string().min(1).optional(),
+  orderIndex: z.number().int().min(0).optional(),
+});
+
+const reorderCaptureVideosSchema = z.object({
+  // Ordered list of capture_video row ids.
+  // Server will normalize to orderIndex = 0..n-1.
+  orderedIds: z.array(z.number().int().positive()).min(1),
 });
 
 const createModalitySchema = z.object({
@@ -62,6 +79,17 @@ function normalizeModalityKind(raw: string): string {
  * Capture = multi-video (+ modalities) grouping for raw bundle sales.
  */
 export function registerCaptureRoutes(app: Express) {
+  async function getOwnedCapture(
+    req: Request,
+    res: Response,
+  ): Promise<{ sellerUserId: string; capture: Capture } | null> {
+    const { sellerUserId } = await requireApprovedSeller(req, res);
+    const publicId = String(req.params.publicId ?? "");
+    const capture = await storage.getCaptureByPublicId(publicId);
+    if (!capture || capture.sellerUserId !== sellerUserId) return null;
+    return { sellerUserId, capture };
+  }
+
   // Seller: create capture
   app.post("/api/seller/captures", async (req, res) => {
     try {
@@ -125,12 +153,12 @@ export function registerCaptureRoutes(app: Express) {
   // Seller: capture detail (videos + modalities)
   app.get("/api/seller/captures/:publicId", async (req, res) => {
     try {
-      const { sellerUserId } = await requireApprovedSeller(req, res);
-      const publicId = String(req.params.publicId ?? "");
-      const capture = await storage.getCaptureByPublicId(publicId);
-      if (!capture || capture.sellerUserId !== sellerUserId) {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
         return res.status(404).json({ message: "Not found" });
       }
+
+      const { capture } = owned;
 
       const videos = await storage.listCaptureVideos(capture.id);
       const modalities = await storage.listCaptureModalities(capture.id);
@@ -141,15 +169,65 @@ export function registerCaptureRoutes(app: Express) {
     }
   });
 
+  // Seller: update capture metadata (title/description)
+  app.patch("/api/seller/captures/:publicId", async (req, res) => {
+    try {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const { sellerUserId, capture } = owned;
+
+      const parsed = captureUpdateSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ message: "Invalid payload", errors: parsed.error.issues });
+      }
+
+      const updated = await storage.updateCaptureById(capture.id, {
+        ...(parsed.data.title === undefined ? {} : { title: parsed.data.title }),
+        ...(parsed.data.description === undefined
+          ? {}
+          : { description: parsed.data.description === null ? null : parsed.data.description }),
+      } as any);
+
+      // Best-effort: keep capture metadata json in sync.
+      try {
+        const next = updated ?? capture;
+        const key = captureMetadataObjectKey({ sellerUserId, capturePublicId: next.publicId });
+        const payload = {
+          capturePublicId: next.publicId,
+          sellerUserId,
+          title: next.title,
+          description: next.description,
+          createdAt: next.createdAt.toISOString(),
+          updatedAt: next.updatedAt.toISOString(),
+        };
+        await getBlobStore().putObject({
+          key,
+          body: Buffer.from(JSON.stringify(payload, null, 2), "utf8"),
+          contentType: "application/json",
+        });
+      } catch {
+        // ignore
+      }
+
+      return res.json({ capture: updated ?? capture });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
   // Seller: attach a video to a capture
   app.post("/api/seller/captures/:publicId/videos", async (req, res) => {
     try {
-      const { sellerUserId } = await requireApprovedSeller(req, res);
-      const publicId = String(req.params.publicId ?? "");
-      const capture = await storage.getCaptureByPublicId(publicId);
-      if (!capture || capture.sellerUserId !== sellerUserId) {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
         return res.status(404).json({ message: "Not found" });
       }
+
+      const { sellerUserId, capture } = owned;
 
       const parsed = attachVideoSchema.safeParse(req.body ?? {});
       if (!parsed.success) {
@@ -171,7 +249,10 @@ export function registerCaptureRoutes(app: Express) {
         captureId: capture.id,
         videoId: parsed.data.videoId,
         viewTag: parsed.data.viewTag,
-        orderIndex: parsed.data.orderIndex ?? 0,
+        orderIndex:
+          parsed.data.orderIndex ??
+          // Default behavior: append to end.
+          (await storage.listCaptureVideos(capture.id)).length,
       });
       if (!insert.success) {
         return res.status(400).json({ message: "Invalid capture video", errors: insert.error.issues });
@@ -195,15 +276,102 @@ export function registerCaptureRoutes(app: Express) {
     }
   });
 
+  // Seller: update capture video metadata (viewTag/orderIndex)
+  app.patch("/api/seller/captures/:publicId/videos/:captureVideoId", async (req, res) => {
+    try {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const { capture } = owned;
+
+      const captureVideoId = Number(req.params.captureVideoId);
+      if (!Number.isFinite(captureVideoId)) {
+        return res.status(400).json({ message: "Invalid captureVideoId" });
+      }
+
+      const existing = await storage.getCaptureVideoById(captureVideoId);
+      if (!existing || existing.captureId !== capture.id) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const parsed = updateCaptureVideoSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ message: "Invalid payload", errors: parsed.error.issues });
+      }
+
+      if (parsed.data.viewTag !== undefined && !isKnownCaptureViewTag(parsed.data.viewTag)) {
+        return res.status(400).json({ message: `Unknown viewTag: ${parsed.data.viewTag}` });
+      }
+
+      const updated = await storage.updateCaptureVideoById(captureVideoId, {
+        ...(parsed.data.viewTag === undefined ? {} : { viewTag: parsed.data.viewTag }),
+        ...(parsed.data.orderIndex === undefined ? {} : { orderIndex: parsed.data.orderIndex }),
+      } as any);
+
+      return res.json({ captureVideo: updated ?? existing });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: reorder all capture videos in one call
+  app.post("/api/seller/captures/:publicId/videos/reorder", async (req, res) => {
+    try {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const { capture } = owned;
+
+      const parsed = reorderCaptureVideosSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ message: "Invalid payload", errors: parsed.error.issues });
+      }
+
+      const existing = await storage.listCaptureVideos(capture.id);
+      if (parsed.data.orderedIds.length !== existing.length) {
+        return res.status(400).json({ message: "orderedIds must include every capture video" });
+      }
+
+      const allowedIds = new Set(existing.map((cv) => cv.id));
+      const seen = new Set<number>();
+      for (const id of parsed.data.orderedIds) {
+        if (!allowedIds.has(id)) {
+          return res.status(400).json({ message: "Invalid captureVideo id in reorder list" });
+        }
+        if (seen.has(id)) {
+          return res.status(400).json({ message: "Duplicate captureVideo id in reorder list" });
+        }
+        seen.add(id);
+      }
+
+      for (let i = 0; i < parsed.data.orderedIds.length; i += 1) {
+        const id = parsed.data.orderedIds[i];
+        // eslint-disable-next-line no-await-in-loop
+        await storage.updateCaptureVideoById(id, { orderIndex: i } as any);
+      }
+
+      const videos = await storage.listCaptureVideos(capture.id);
+      return res.json({ videos });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
   // Seller: detach a video from a capture
   app.delete("/api/seller/captures/:publicId/videos/:videoId", async (req, res) => {
     try {
-      const { sellerUserId } = await requireApprovedSeller(req, res);
-      const publicId = String(req.params.publicId ?? "");
-      const capture = await storage.getCaptureByPublicId(publicId);
-      if (!capture || capture.sellerUserId !== sellerUserId) {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
         return res.status(404).json({ message: "Not found" });
       }
+
+      const { capture } = owned;
 
       const videoId = Number(req.params.videoId);
       if (!Number.isFinite(videoId)) return res.status(400).json({ message: "Invalid videoId" });
@@ -219,12 +387,12 @@ export function registerCaptureRoutes(app: Express) {
   // Seller: create a modality record + get presigned PUT
   app.post("/api/seller/captures/:publicId/modalities/presign", async (req, res) => {
     try {
-      const { sellerUserId } = await requireApprovedSeller(req, res);
-      const publicId = String(req.params.publicId ?? "");
-      const capture = await storage.getCaptureByPublicId(publicId);
-      if (!capture || capture.sellerUserId !== sellerUserId) {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
         return res.status(404).json({ message: "Not found" });
       }
+
+      const { sellerUserId, capture } = owned;
 
       const parsed = createModalitySchema.safeParse(req.body ?? {});
       if (!parsed.success) {
@@ -268,12 +436,12 @@ export function registerCaptureRoutes(app: Express) {
   // Seller: complete modality upload (HEAD object, record bytes/contentType)
   app.post("/api/seller/captures/:publicId/modalities/:modalityId/complete", async (req, res) => {
     try {
-      const { sellerUserId } = await requireApprovedSeller(req, res);
-      const publicId = String(req.params.publicId ?? "");
-      const capture = await storage.getCaptureByPublicId(publicId);
-      if (!capture || capture.sellerUserId !== sellerUserId) {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
         return res.status(404).json({ message: "Not found" });
       }
+
+      const { capture } = owned;
 
       const modalityId = Number(req.params.modalityId);
       if (!Number.isFinite(modalityId)) return res.status(400).json({ message: "Invalid modalityId" });
@@ -310,12 +478,12 @@ export function registerCaptureRoutes(app: Express) {
   // Seller: download/preview a modality (signed GET)
   app.get("/api/seller/captures/:publicId/modalities/:modalityId/file", async (req, res) => {
     try {
-      const { sellerUserId } = await requireApprovedSeller(req, res);
-      const publicId = String(req.params.publicId ?? "");
-      const capture = await storage.getCaptureByPublicId(publicId);
-      if (!capture || capture.sellerUserId !== sellerUserId) {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
         return res.status(404).json({ message: "Not found" });
       }
+
+      const { capture } = owned;
 
       const modalityId = Number(req.params.modalityId);
       if (!Number.isFinite(modalityId)) return res.status(400).json({ message: "Invalid modalityId" });
@@ -344,12 +512,12 @@ export function registerCaptureRoutes(app: Express) {
   app.post("/api/seller/captures/:publicId/bundles", async (req, res) => {
     let bundleZipPathForCleanup: string | null = null;
     try {
-      const { sellerUserId } = await requireApprovedSeller(req, res);
-      const publicId = String(req.params.publicId ?? "");
-      const capture = await storage.getCaptureByPublicId(publicId);
-      if (!capture || capture.sellerUserId !== sellerUserId) {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
         return res.status(404).json({ message: "Not found" });
       }
+
+      const { sellerUserId, capture } = owned;
 
       // Idempotent-ish: if a bundle already exists, return it.
       const existing = await storage.getBundleByCaptureId(capture.id);
@@ -391,6 +559,52 @@ export function registerCaptureRoutes(app: Express) {
       return res.status(status).json({ message: getErrorMessage(error) });
     } finally {
       if (bundleZipPathForCleanup) safeCleanupCaptureBundleWorkspace(bundleZipPathForCleanup);
+    }
+  });
+
+  // Seller: get raw bundle status for a capture
+  app.get("/api/seller/captures/:publicId/bundle", async (req, res) => {
+    try {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const { capture } = owned;
+
+      const bundle = await storage.getBundleByCaptureId(capture.id);
+      return res.json({ bundle: bundle ?? null });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
+  // Seller: download bundle.zip for a capture (owner-only)
+  app.get("/api/seller/captures/:publicId/bundle.zip", async (req, res) => {
+    try {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const { capture } = owned;
+
+      const bundle = await storage.getBundleByCaptureId(capture.id);
+      if (!bundle || !bundle.blobKey) {
+        return res.status(404).json({ message: "Bundle not found" });
+      }
+
+      const url = await getBlobStore().getSignedGetUrl({
+        key: bundle.blobKey,
+        expiresInSeconds: 60 * 10,
+        responseContentType: "application/zip",
+        responseContentDisposition: `attachment; filename=\"${capture.publicId}.zip\"`,
+      });
+      return res.redirect(url);
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
     }
   });
 }
