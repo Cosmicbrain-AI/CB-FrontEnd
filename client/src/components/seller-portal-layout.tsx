@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, Redirect } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
   Boxes,
@@ -9,11 +10,15 @@ import {
   Package,
   Settings,
   Film,
+  ShieldAlert,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { fetchAuthMe } from "@/lib/auth";
 import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
 import { SellerPipelineProgress } from "@/components/seller-pipeline-progress";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import {
   Sidebar,
   SidebarContent,
@@ -48,6 +53,16 @@ export function SellerPortalLayout({
 }) {
   const [location] = useLocation();
 
+  // Role-based access control: only sellers and admins can access seller pages
+  const { data: authMe, isLoading: authLoading } = useQuery({
+    queryKey: ["/api/auth/me"],
+    queryFn: fetchAuthMe,
+    retry: false,
+    staleTime: 30_000,
+  });
+
+  const isSeller = authMe?.role === "seller" || authMe?.role === "admin";
+
   const nav: NavItem[] = useMemo(
     () => [
       { href: "/seller/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -55,11 +70,59 @@ export function SellerPortalLayout({
       { href: "/seller/listings", label: "Listings", icon: Package },
       { href: "/seller/orders", label: "Orders", icon: ListOrdered },
       { href: "/seller/bundles", label: "Asset Library", icon: Boxes },
-      { href: "/seller/analytics", label: "Analytics", icon: BarChart3, badge: "stub" },
-      { href: "/seller/payouts", label: "Payouts", icon: CreditCard, badge: "stub" },
+      { href: "/seller/analytics", label: "Analytics", icon: BarChart3 },
+      { href: "/seller/payouts", label: "Payouts", icon: CreditCard },
     ],
     [],
   );
+
+  // Show loading state while checking auth
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-muted-foreground">Loading...</div>
+      </div>
+    );
+  }
+
+  // Block access for non-sellers
+  if (!isSeller) {
+    return (
+      <div className="min-h-screen bg-background relative overflow-hidden">
+        <div className="absolute inset-0 gradient-mesh opacity-25" />
+        <div className="relative z-10 flex items-center justify-center min-h-screen p-6">
+          <Card className="glass border-red-500/30 max-w-md w-full">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-red-400">
+                <ShieldAlert className="h-5 w-5" />
+                Access Denied
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-muted-foreground">
+                The Seller Portal is only accessible to approved sellers.
+                {authMe?.role === "buyer" && " You are currently logged in as a buyer."}
+              </p>
+              <div className="flex flex-col gap-2">
+                <Link href="/seller/apply">
+                  <Button className="w-full">Apply to become a seller</Button>
+                </Link>
+                <Link href="/marketplace">
+                  <Button variant="outline" className="w-full">Back to Marketplace</Button>
+                </Link>
+              </div>
+              <div className="pt-4 border-t border-border/50">
+                <p className="text-xs text-muted-foreground mb-2">
+                  For testing purposes, use the Dev Auth Switcher:
+                </p>
+                <DevAuthSwitcher />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <SidebarProvider defaultOpen={true}>

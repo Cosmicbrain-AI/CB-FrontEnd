@@ -39,9 +39,3 @@ If you are new to the repo, start here:
 
 10) **Observability + analytics**
     - `ARCHITECTURE.md`
-
-11) **Capture bundles + imports ADR**
-    - `adr/ADR_0030_capture_bundles_and_imports.md`
-
-12) **Capture Detail UX ADR**
-    - `adr/ADR_0031_capture_detail_ux.md`

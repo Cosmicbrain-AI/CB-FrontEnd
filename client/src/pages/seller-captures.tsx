@@ -13,12 +13,13 @@ import { AuthRequiredDialog } from "@/components/auth-required-dialog";
 import {
   createCapture,
   createListingFromCapture,
+  deleteCapture,
   generateRawBundleForCapture,
   listCaptures,
   type SellerCapture,
 } from "@/lib/sellerApi";
 import { SellerPortalLayout } from "@/components/seller-portal-layout";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Trash2 } from "lucide-react";
 
 export default function SellerCapturesPage() {
   const { toast } = useToast();
@@ -94,6 +95,21 @@ export default function SellerCapturesPage() {
     onError: (err: any) => {
       if (err?.message === "Authentication required") return;
       toast({ title: "Failed to create listing", description: err?.message ?? "Unknown error", variant: "destructive" });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (capturePublicId: string) => {
+      await requireAuthOrThrow();
+      return await deleteCapture(capturePublicId);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/seller/captures"] });
+      toast({ title: "Capture deleted", description: "The capture was deleted." });
+    },
+    onError: (err: any) => {
+      if (err?.message === "Authentication required") return;
+      toast({ title: "Failed to delete capture", description: err?.message ?? "Unknown error", variant: "destructive" });
     },
   });
 
@@ -178,6 +194,20 @@ export default function SellerCapturesPage() {
                       disabled={createListingMutation.isPending}
                     >
                       {createListingMutation.isPending ? "Creating…" : "Create listing"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => {
+                        if (confirm(`Delete capture "${c.title}"?`)) {
+                          deleteMutation.mutate(c.publicId);
+                        }
+                      }}
+                      disabled={deleteMutation.isPending}
+                      title="Delete capture"
+                    >
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>

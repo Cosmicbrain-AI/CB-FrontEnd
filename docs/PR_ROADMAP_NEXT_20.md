@@ -58,6 +58,8 @@ These PRs are the shortest path to a **publishable MVP demo repo**.
 
 ### PR 0025: MVP docs rewrite + code quality audit (docs-first)
 
+Status: **DONE** (merged into `staging`).
+
 Goal: make the repo understandable and reproducible for a new developer and for demos.
 
 Deliverables:
@@ -91,6 +93,8 @@ Highest-impact cleanup targets (to be executed primarily in PR0027+):
 
 ### PR 0027: Server refactor (no behavior change)
 
+Status: **DONE** (merged into `staging`).
+
 Goal: professional maintainability.
 
 Deliverables:
@@ -109,6 +113,8 @@ Test plan:
 - `npm run e2e:s3`
 
 ### PR 0029: Capture model (multi-video + modalities)
+
+Status: **DONE** (merged into `staging`).
 
 Goal: create a first-class **Capture**: a group of one-or-many videos plus optional modality files that represent a single
 real-world recording session (a “task attempt”).
@@ -141,6 +147,8 @@ Status:
 - ✅ Implemented and merged into `staging` (Capture tables + seller APIs + modality presign/complete + E2E coverage).
 
 ### PR 0030: Raw capture bundle generation + listing/purchase/download (primary sale)
+
+Status: **DONE** (merged into `staging`).
 
 Goal: sell bundles made from **one or many videos** (+ modalities) without requiring processing.
 
@@ -211,6 +219,8 @@ Follow-ups (next PRs after PR0030 merge):
 
 ### PR 0033: Processed bundle from capture (secondary sale)
 
+Status: **DONE** (merged into `staging`).
+
 Goal: optional processing pipeline that takes a capture and produces a processed bundle.
 
 Deliverables:
@@ -228,7 +238,9 @@ Test plan:
 
 ---
 
-## PR 0001: Developer standards + docs pack (this PR)
+## PR 0001: Developer standards + docs pack
+
+Status: **DONE** (merged into `staging`).
 
 Goal: make this repo “future-dev ready” with strong engineering discipline.
 
@@ -241,7 +253,7 @@ Deliverables:
 - `docs/ARTIFACT_CONTRACT.md`
 - `docs/STORAGE.md`
 - `.github/pull_request_template.md`
-- `docs/PR_ROADMAP_NEXT_20.md` (this file)
+- `docs/PR_ROADMAP_NEXT_20.md`
 
 Acceptance criteria:
 - Docs clearly define the system, the workflow, and the next PRs.

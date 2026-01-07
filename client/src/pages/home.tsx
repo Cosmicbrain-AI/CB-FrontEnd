@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Bot } from "lucide-react";
 import VideoUploadSection from "@/components/video-upload-section";
 import SyntheticDataSection from "@/components/synthetic-data-section";
@@ -9,10 +10,21 @@ import AIPromptBox from "@/components/ai-prompt-box";
 import SkillsetMarketplace from "@/components/skillset-marketplace";
 import { Link } from "wouter";
 import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
-// Use inline SVG logo matching the uploaded design
+import { fetchAuthMe } from "@/lib/auth";
 
 export default function Home() {
   const [activeSection, setActiveSection] = useState<string>("upload");
+
+  // Fetch current user's auth state to conditionally show navigation
+  const { data: authMe } = useQuery({
+    queryKey: ["/api/auth/me"],
+    queryFn: fetchAuthMe,
+    retry: false,
+    staleTime: 30_000,
+  });
+
+  const isSeller = authMe?.role === "seller" || authMe?.role === "admin";
+  const isAdmin = authMe?.role === "admin";
 
   const scrollToSection = (sectionId: string) => {
     setActiveSection(sectionId);
@@ -66,8 +78,12 @@ export default function Home() {
               <Link href="/marketplace" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Buyer Marketplace</Link>
               <a href="#enterprise" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Enterprise VLA</a>
               <Link href="/seller/apply" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Sell</Link>
-              <Link href="/seller/dashboard" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Seller</Link>
-              <Link href="/admin/seller-applications" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Admin</Link>
+              {isSeller && (
+                <Link href="/seller/dashboard" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Seller Portal</Link>
+              )}
+              {isAdmin && (
+                <Link href="/admin/seller-applications" className="text-foreground hover:text-purple-300 transition-all duration-300 hover:bg-purple-500/10 px-4 py-2 rounded-lg font-medium">Admin</Link>
+              )}
             </nav>
           </div>
         </div>

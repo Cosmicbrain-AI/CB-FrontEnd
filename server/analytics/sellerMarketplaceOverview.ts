@@ -86,6 +86,7 @@ export async function getSellerMarketplaceOverview(sellerUserId: string): Promis
         skills: (r.skills as any) ?? [],
         thumbnailKey: r.thumbnailKey,
         datasetVersion: r.datasetVersion,
+        status: r.status as "draft" | "published" | "unlisted",
       });
     }
     listingIdsForAnalytics = rows.map((r) => r.publicId);

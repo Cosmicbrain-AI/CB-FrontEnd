@@ -71,7 +71,7 @@ export default function SellerAnalyticsPage() {
               <CardTitle className="text-base">Quality → sales</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              Stub: correlation between QC tier / IK success rate and conversion.
+              Correlation between QC tier, IK success rate, and conversion rate. Available with more data.
             </CardContent>
           </Card>
 
@@ -80,7 +80,7 @@ export default function SellerAnalyticsPage() {
               <CardTitle className="text-base">Geo breakdown</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              Stub: US / EU / APAC distribution.
+              Regional distribution (US, EU, APAC). Available with more data.
             </CardContent>
           </Card>
         </div>

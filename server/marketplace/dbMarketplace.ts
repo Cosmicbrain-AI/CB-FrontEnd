@@ -25,7 +25,25 @@ function toDatasetListing(row: Listing, sellerName: string): DatasetListing {
     skills: (row.skills as any) ?? [],
     thumbnailKey: row.thumbnailKey,
     datasetVersion: row.datasetVersion,
+    status: row.status as "draft" | "published" | "unlisted",
   };
+}
+
+/**
+ * Derives a friendly display name from a seller user ID.
+ * Uses email if available, otherwise formats the user ID to be presentable.
+ */
+async function getSellerDisplayName(sellerUserId: string): Promise<string> {
+  const user = await storage.getUserBySuperTokensId(sellerUserId);
+  if (user?.email) {
+    // Extract local part from email (e.g., "john@example.com" → "john")
+    const localPart = user.email.split("@")[0];
+    return localPart || sellerUserId;
+  }
+  // Make user ID more presentable (e.g., "seller-user-1" → "Seller User 1")
+  return sellerUserId
+    .replace(/-/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
 async function computeCounts(publicId: string) {
@@ -57,8 +75,7 @@ export async function listPublishedDatasetListings(): Promise<DatasetListing[]> 
   const result: DatasetListing[] = [];
   for (const row of listings) {
     const counts = await computeCounts(row.publicId);
-    // TODO: map seller profile to display name; for demo use sellerUserId
-    const sellerName = row.sellerUserId;
+    const sellerName = await getSellerDisplayName(row.sellerUserId);
     result.push({ ...toDatasetListing(row, sellerName), ...counts });
   }
   return result;
@@ -67,7 +84,7 @@ export async function listPublishedDatasetListings(): Promise<DatasetListing[]> 
 export async function getDatasetListingByPublicId(publicId: string): Promise<DatasetListing | null> {
   const row = await storage.getListingByPublicId(publicId);
   if (!row) return null;
-  const sellerName = row.sellerUserId;
+  const sellerName = await getSellerDisplayName(row.sellerUserId);
   const counts = await computeCounts(row.publicId);
   return { ...toDatasetListing(row, sellerName), ...counts };
 }

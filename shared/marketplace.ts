@@ -7,6 +7,8 @@ export type RobotSpec = {
   dof: number;
 };
 
+export type ListingStatus = "draft" | "published" | "unlisted";
+
 export type DatasetListing = {
   id: string;
   title: string;
@@ -27,6 +29,7 @@ export type DatasetListing = {
   skills: string[];
   thumbnailKey: string;
   datasetVersion: string;
+  status: ListingStatus;
 };
 
 export type BundleFile = {

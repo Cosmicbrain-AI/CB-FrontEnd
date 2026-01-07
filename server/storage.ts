@@ -87,6 +87,7 @@ export interface IStorage {
   getCaptureByPublicId(publicId: string): Promise<Capture | undefined>;
   listCapturesBySeller(sellerUserId: string): Promise<Capture[]>;
   updateCaptureById(id: number, updates: Partial<Capture>): Promise<Capture | undefined>;
+  deleteCaptureById(id: number): Promise<void>;
 
   addVideoToCapture(input: InsertCaptureVideo): Promise<CaptureVideo>;
   getCaptureVideoById(id: number): Promise<CaptureVideo | undefined>;
@@ -110,6 +111,7 @@ export interface IStorage {
   getBundleByRunId(runDbId: number): Promise<Bundle | undefined>;
   getBundleByCaptureId(captureDbId: number): Promise<Bundle | undefined>;
   updateBundleById(id: number, updates: Partial<Bundle>): Promise<Bundle | undefined>;
+  deleteBundleById(id: number): Promise<void>;
 
   createListing(listing: InsertListing): Promise<Listing>;
   updateListingById(id: number, updates: Partial<Listing>): Promise<Listing | undefined>;
@@ -117,6 +119,7 @@ export interface IStorage {
   getListingById(id: number): Promise<Listing | undefined>;
   listListingsBySeller(sellerUserId: string): Promise<Listing[]>;
   listPublishedListings(): Promise<Listing[]>;
+  deleteListingById(id: number): Promise<void>;
 
   createOrder(order: InsertOrder): Promise<Order>;
   updateOrderById(id: number, updates: Partial<Order>): Promise<Order | undefined>;
@@ -479,6 +482,23 @@ export class MemStorage implements IStorage {
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
+  async deleteCaptureById(id: number): Promise<void> {
+    // Delete related capture videos
+    for (const [cvId, cv] of Array.from(this.captureVideos.entries())) {
+      if (cv.captureId === id) {
+        this.captureVideos.delete(cvId);
+      }
+    }
+    // Delete related capture modalities
+    for (const [cmId, cm] of Array.from(this.captureModalities.entries())) {
+      if (cm.captureId === id) {
+        this.captureModalities.delete(cmId);
+      }
+    }
+    // Delete the capture
+    this.captures.delete(id);
+  }
+
   async updateVideoById(id: number, updates: Partial<Video>): Promise<Video | undefined> {
     const existing = this.videos.get(id);
     if (!existing) return undefined;
@@ -560,6 +580,10 @@ export class MemStorage implements IStorage {
     return updated;
   }
 
+  async deleteBundleById(id: number): Promise<void> {
+    this.bundles.delete(id);
+  }
+
   async createListing(insertListing: InsertListing): Promise<Listing> {
     const id = this.currentListingId++;
     const now = new Date();
@@ -615,6 +639,10 @@ export class MemStorage implements IStorage {
     return Array.from(this.listings.values())
       .filter((l) => l.status === "published")
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  }
+
+  async deleteListingById(id: number): Promise<void> {
+    this.listings.delete(id);
   }
 
   async createOrder(insertOrder: InsertOrder): Promise<Order> {
@@ -821,6 +849,9 @@ export class DbStorage implements IStorage {
         target: users.supertokensUserId,
         set: {
           email: insertUser.email ?? null,
+          // DEV_AUTH_BYPASS: when switching roles via DevAuthSwitcher, we must update the role too.
+          role: insertUser.role ?? "buyer",
+          sellerStatus: insertUser.sellerStatus ?? "unapproved",
           updatedAt: new Date(),
         },
       })
@@ -1069,6 +1100,16 @@ export class DbStorage implements IStorage {
     return db.select().from(captureModalities).where(eq(captureModalities.captureId, captureId)).orderBy(desc(captureModalities.createdAt));
   }
 
+  async deleteCaptureById(id: number): Promise<void> {
+    const db = getDb();
+    // Delete related capture videos
+    await db.delete(captureVideos).where(eq(captureVideos.captureId, id));
+    // Delete related capture modalities
+    await db.delete(captureModalities).where(eq(captureModalities.captureId, id));
+    // Delete the capture
+    await db.delete(captures).where(eq(captures.id, id));
+  }
+
   async updateVideoById(id: number, updates: Partial<Video>): Promise<Video | undefined> {
     const db = getDb();
     const normalized: Partial<Video> = {
@@ -1157,6 +1198,11 @@ export class DbStorage implements IStorage {
     return bundleRow;
   }
 
+  async deleteBundleById(id: number): Promise<void> {
+    const db = getDb();
+    await db.delete(bundles).where(eq(bundles.id, id));
+  }
+
   async createListing(insertListing: InsertListing): Promise<Listing> {
     const db = getDb();
     const [listing] = await db
@@ -1224,6 +1270,11 @@ export class DbStorage implements IStorage {
       .from(listings)
       .where(eq(listings.status, "published"))
       .orderBy(desc(listings.updatedAt));
+  }
+
+  async deleteListingById(id: number): Promise<void> {
+    const db = getDb();
+    await db.delete(listings).where(eq(listings.id, id));
   }
 
   async createOrder(insertOrder: InsertOrder): Promise<Order> {

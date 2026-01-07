@@ -42,11 +42,31 @@ npm run e2e:s3
 
 ### Run the dev server
 
+**Automated (recommended):**
+
 ```bash
-npm run dev
+npm run dev:up   # Start Postgres, SuperTokens, MinIO
+npm run dev      # Start the app (in another terminal)
 ```
 
-See `docs/LOCAL_DEV_SETUP.md` for the demo walk-through.
+**Other commands:**
+
+```bash
+npm run dev:down    # Stop services (preserves data)
+npm run dev:reset   # Full teardown + fresh bringup
+npm run dev:status  # Check service health
+```
+
+See `docs/LOCAL_DEV_SETUP.md` for the complete demo walk-through.
+
+### Dev Auth Switcher
+
+During development, use the **Dev Auth Switcher** (visible in the header) to switch between test users:
+- **Seller 1/2 (Alice/Bob)** - Seller role
+- **Buyer 1/2 (Carol/Dave)** - Buyer role  
+- **Admin (Eve)** - Admin role
+
+Role is auto-determined from user selection.
 
 ## Docs
 

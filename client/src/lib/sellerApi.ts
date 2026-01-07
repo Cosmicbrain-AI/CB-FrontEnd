@@ -133,6 +133,11 @@ export async function publishListing(publicId: string) {
   return (await res.json()) as { listing: SellerListing | null };
 }
 
+export async function deleteListing(publicId: string) {
+  const res = await apiRequest("DELETE", `/api/seller/listings/${publicId}`);
+  return (await res.json()) as { ok: boolean };
+}
+
 // PR0029: Capture model
 
 export async function createCapture(input: { title: string; description?: string }) {
@@ -157,6 +162,11 @@ export async function getCapture(publicId: string) {
 export async function updateCapture(publicId: string, patch: { title?: string; description?: string | null }) {
   const res = await apiRequest("PATCH", `/api/seller/captures/${publicId}`, patch);
   return (await res.json()) as { capture: SellerCapture };
+}
+
+export async function deleteCapture(publicId: string) {
+  const res = await apiRequest("DELETE", `/api/seller/captures/${publicId}`);
+  return (await res.json()) as { ok: boolean };
 }
 
 export async function listSellerVideos() {

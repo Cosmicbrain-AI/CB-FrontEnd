@@ -38,6 +38,7 @@ export const LISTINGS: DatasetListing[] = [
     skills: ["pick", "place", "handoff"],
     thumbnailKey: "Robot_cutting_onions_chef_7f1761b6",
     datasetVersion: "v0.1.0",
+    status: "published",
   },
   {
     id: "ds_002",
@@ -60,6 +61,7 @@ export const LISTINGS: DatasetListing[] = [
     skills: ["grasp", "place", "scan"],
     thumbnailKey: "Warehouse_robot_on_wheels_7ded1ae9",
     datasetVersion: "v0.1.0",
+    status: "published",
   },
 ];
 

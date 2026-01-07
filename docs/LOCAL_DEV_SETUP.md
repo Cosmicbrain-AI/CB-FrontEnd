@@ -36,7 +36,7 @@ nvm use
 ```
 
 ```bash
-npm ci
+npm test
 ```
 
 ### Node version pinning (nvm)
@@ -149,13 +149,36 @@ Blob storage (data plane) configuration (placeholders only):
 
 ## 4) Run the dev server
 
+### Quick start (recommended)
+
+Use the automated dev environment script to bring up all services:
+
+```bash
+npm run dev:up
+```
+
+This starts Postgres, SuperTokens, and MinIO, waits for them to be ready, and pushes the DB schema.
+
+Then in another terminal:
+
 ```bash
 npm run dev
 ```
 
-This runs the Express server in development mode, which mounts Vite middleware and serves the SPA.
+### Dev environment management commands
 
-### Optional: run Postgres locally (for DB storage)
+```bash
+npm run dev:up      # Start all services
+npm run dev:down    # Stop all services (preserves data)
+npm run dev:reset   # Full teardown + fresh bringup (clean slate)
+npm run dev:status  # Check service health
+```
+
+### Manual setup (alternative)
+
+If you prefer to manage services manually:
+
+#### Postgres (for DB storage)
 
 ```bash
 docker compose up -d postgres
@@ -173,7 +196,7 @@ Apply schema:
 npm run db:push
 ```
 
-### SuperTokens (local)
+#### SuperTokens (local)
 
 ```bash
 docker compose up -d supertokens
@@ -185,7 +208,7 @@ Then set in `.env`:
 SUPERTOKENS_CONNECTION_URI=http://localhost:3567
 ```
 
-### Optional: MinIO (local S3-compatible storage)
+#### MinIO (local S3-compatible storage)
 
 MinIO is an S3-compatible object store that runs locally via Docker.
 It lets us develop and test the S3 codepaths without AWS credentials.
@@ -204,6 +227,8 @@ S3_ENDPOINT=http://localhost:9000
 S3_FORCE_PATH_STYLE=true
 S3_BUCKET=cb-dev
 AWS_REGION=us-east-1
+AWS_ACCESS_KEY_ID=minioadmin
+AWS_SECRET_ACCESS_KEY=minioadmin
 ```
 
 Design reference:
@@ -262,12 +287,14 @@ Phase I uses **mock payments** (no Stripe keys required).
 
 ```bash
 npm ci
-npm run dev
+npm run dev:up   # Start Postgres, SuperTokens, MinIO
+npm run dev      # In another terminal
 ```
 
-Services:
-- Postgres + SuperTokens (docker)
-- (optional hosted-style demo) S3 or MinIO
+Services (all started automatically by `npm run dev:up`):
+- Postgres (DB)
+- SuperTokens (auth)
+- MinIO (S3-compatible object storage)
 
 Storage reference:
 - `docs/STORAGE.md`

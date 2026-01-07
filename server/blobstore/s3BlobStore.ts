@@ -21,11 +21,12 @@ export class S3BlobStore implements BlobStore {
 
   constructor(env: BlobStoreEnv) {
     if (!env.bucket) throw new Error("S3_BUCKET is required for BLOB_BACKEND=s3");
-    if (!env.region) throw new Error("AWS_REGION is required for BLOB_BACKEND=s3");
+    // Region defaults to us-east-1 in env.ts for MinIO compatibility; should never be null.
+    const region = env.region ?? "us-east-1";
 
     this.bucket = env.bucket;
     this.client = new S3Client({
-      region: env.region,
+      region,
       endpoint: env.endpoint ?? undefined,
       forcePathStyle: env.forcePathStyle,
       // credentials are discovered via the default provider chain.

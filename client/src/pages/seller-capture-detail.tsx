@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useRoute } from "wouter";
-import { ArrowLeft, Download, Film, Loader2, Package, Plus, Save, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Download, Film, FolderOpen, Loader2, Package, Plus, Save, Trash2, Upload } from "lucide-react";
 
 import { SellerPortalLayout } from "@/components/seller-portal-layout";
 import { AuthRequiredDialog } from "@/components/auth-required-dialog";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AssetBrowserDialog } from "@/components/asset-browser";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { IndeterminateProgress } from "@/components/ui/indeterminate-progress";
 
@@ -198,6 +199,7 @@ export default function SellerCaptureDetailPage() {
   const [attachVideoId, setAttachVideoId] = useState<number | null>(null);
   const [attachViewTag, setAttachViewTag] = useState<(typeof CAPTURE_VIEWS)[number]>(CAPTURE_VIEWS[0]);
   const [expandedVideoId, setExpandedVideoId] = useState<number | null>(null);
+  const [videoBrowserOpen, setVideoBrowserOpen] = useState(false);
 
   const attachVideoMutation = useMutation({
     mutationFn: async () => {
@@ -403,7 +405,7 @@ export default function SellerCaptureDetailPage() {
       <SellerPortalLayout title="Capture">
         <div className="space-y-4">
           <div className="text-sm text-red-300">Failed to load capture.</div>
-          <Link href="/seller/captures">
+          <Link href="/seller/bundles?tab=captures">
             <Button variant="outline">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Captures
@@ -420,7 +422,7 @@ export default function SellerCaptureDetailPage() {
     <SellerPortalLayout title={`Capture: ${capture.title}`}>
       <div className="space-y-6">
         <div className="flex items-center justify-between gap-3">
-          <Link href="/seller/captures" className="flex items-center text-sm text-muted-foreground hover:text-foreground">
+          <Link href="/seller/bundles?tab=captures" className="flex items-center text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="mr-2 h-4 w-4" />
             Back to Captures
           </Link>
@@ -702,13 +704,33 @@ export default function SellerCaptureDetailPage() {
                       </Select>
                     </div>
 
+                    <div className="flex gap-2">
+                      <Button
+                        onClick={() => attachVideoMutation.mutate()}
+                        disabled={attachVideoMutation.isPending || !attachVideoId}
+                        className="flex-1"
+                      >
+                        <Plus className="mr-2 h-4 w-4" />
+                        {attachVideoMutation.isPending ? "Attaching…" : "Attach"}
+                      </Button>
+                    </div>
+
+                    <div className="relative">
+                      <div className="absolute inset-0 flex items-center">
+                        <span className="w-full border-t" />
+                      </div>
+                      <div className="relative flex justify-center text-xs uppercase">
+                        <span className="bg-card px-2 text-muted-foreground">or for large libraries</span>
+                      </div>
+                    </div>
+
                     <Button
-                      onClick={() => attachVideoMutation.mutate()}
-                      disabled={attachVideoMutation.isPending || !availableVideos.length}
+                      variant="secondary"
+                      onClick={() => setVideoBrowserOpen(true)}
                       className="w-full"
                     >
-                      <Plus className="mr-2 h-4 w-4" />
-                      {attachVideoMutation.isPending ? "Attaching…" : "Attach"}
+                      <FolderOpen className="mr-2 h-4 w-4" />
+                      Browse Library
                     </Button>
 
                     <div className="text-xs text-muted-foreground">
@@ -939,6 +961,38 @@ export default function SellerCaptureDetailPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <AssetBrowserDialog
+          open={videoBrowserOpen}
+          onOpenChange={setVideoBrowserOpen}
+          title="Select Videos to Attach"
+          multiSelect={true}
+          excludeIds={attachedVideoIds}
+          onConfirm={async (selectedIds) => {
+            if (!capturePublicId) return;
+            // Batch attach: attach each selected video sequentially
+            for (const videoId of selectedIds) {
+              try {
+                await attachVideoToCapture({
+                  capturePublicId,
+                  videoId,
+                  viewTag: attachViewTag,
+                });
+              } catch (e) {
+                toast({
+                  title: "Attach failed",
+                  description: `Video #${videoId}: ${getClientErrorMessage(e)}`,
+                  variant: "destructive",
+                });
+              }
+            }
+            await queryClient.invalidateQueries({ queryKey: captureQueryKey });
+            toast({
+              title: "Attached",
+              description: `Added ${selectedIds.length} video(s) to capture.`,
+            });
+          }}
+        />
       </div>
     </SellerPortalLayout>
   );

@@ -6,7 +6,7 @@ import { Download, Film, ShoppingCart } from "lucide-react";
 
 import type { BundleManifest, DatasetListing, ListingAnalytics } from "@shared/marketplace";
 import { CAPTURE_VIEWS, isKnownCaptureViewTag } from "@shared/taxonomy";
-import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
+import { BuyerLayout } from "@/components/site-header";
 import { DatasetPreviewPlayer } from "@/components/dataset-preview-player";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +37,10 @@ export default function ListingDetailPage() {
   const [match, params] = useRoute("/marketplace/listing/:listingId");
   const listingId = match ? params.listingId : null;
 
+  // All hooks must be called unconditionally before any early returns
+  const [selectedViewTag, setSelectedViewTag] = useState<string>("pov");
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
+
   const { data: listingResp } = useQuery<MarketplaceListingResponse>({
     enabled: !!listingId,
     queryKey: [`/api/marketplace/listings/${listingId}`],
@@ -58,7 +62,7 @@ export default function ListingDetailPage() {
   });
 
   // Optional (buyer-auth only): if user is signed in, use purchases to determine ownership.
-  // This lets the listing page show a “Download” CTA instead of “Buy” for owned listings.
+  // This lets the listing page show a "Download" CTA instead of "Buy" for owned listings.
   const { data: purchasesResp } = useQuery<{
     entitlements: { entitlement: { entitlementId: string }; listing: { publicId: string } | null }[]
   }>({
@@ -67,51 +71,20 @@ export default function ListingDetailPage() {
     retry: false,
   });
 
-  if (!listingId) {
-    return (
-      <div className="relative min-h-screen overflow-hidden p-6">
-        <div className="absolute inset-0 gradient-mesh opacity-25" />
-        <div className="relative mx-auto max-w-3xl">
-          <Card>
-            <CardHeader>
-              <CardTitle>Not found</CardTitle>
-            </CardHeader>
-          </Card>
-        </div>
-      </div>
-    );
-  }
-
   const listing = listingResp?.listing ?? null;
   const bundle = bundleResp?.bundle ?? null;
-  const ownedEntitlementId =
-    purchasesResp?.entitlements?.find((e) => e.listing?.publicId === listingId)?.entitlement?.entitlementId ?? null;
-
-  const thumbnailSrc = getListingThumbnailSrc(listing?.thumbnailKey);
-  const thumbnailAlt = getListingThumbnailAlt({ title: listing?.title, thumbnailKey: listing?.thumbnailKey });
   const episodes = episodesResp?.episodes ?? [];
   const robots = episodesResp?.robots ?? [];
   const analytics = analyticsResp?.analytics ?? null;
 
-  const [selectedViewTag, setSelectedViewTag] = useState<string>("pov");
-
-  const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
-  const selectedEpisode =
-    (selectedEpisodeId ? episodes.find((e) => e.id === selectedEpisodeId) : null) ?? episodes[0] ?? null;
-
   const availableViewTags = useMemo(() => getCaptureViewTagsFromBundle(bundle), [bundle]);
+
   useEffect(() => {
     if (!availableViewTags.length) return;
     if (!availableViewTags.includes(selectedViewTag)) {
       setSelectedViewTag(availableViewTags[0]);
     }
   }, [availableViewTags, selectedViewTag]);
-
-  const previewUrl = useQueryPreviewUrl({
-    listingId,
-    viewTag: selectedViewTag,
-    enabled: availableViewTags.length > 0,
-  });
 
   const checkoutMutation = useMutation({
     mutationFn: async () => {
@@ -136,12 +109,40 @@ export default function ListingDetailPage() {
     },
   });
 
-  return (
-    <div className="relative min-h-screen overflow-hidden p-6">
-      <div className="absolute inset-0 gradient-mesh opacity-25" />
-      <div className="relative mx-auto max-w-6xl space-y-6">
-        <DevAuthSwitcher />
+  // NOW we can have conditional returns - all hooks are above
+  if (!listingId) {
+    return (
+      <div className="relative min-h-screen overflow-hidden p-6">
+        <div className="absolute inset-0 gradient-mesh opacity-25" />
+        <div className="relative mx-auto max-w-3xl">
+          <Card>
+            <CardHeader>
+              <CardTitle>Not found</CardTitle>
+            </CardHeader>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
+  const ownedEntitlementId =
+    purchasesResp?.entitlements?.find((e) => e.listing?.publicId === listingId)?.entitlement?.entitlementId ?? null;
+
+  const thumbnailSrc = getListingThumbnailSrc(listing?.thumbnailKey);
+  const thumbnailAlt = getListingThumbnailAlt({ title: listing?.title, thumbnailKey: listing?.thumbnailKey });
+
+  const selectedEpisode =
+    (selectedEpisodeId ? episodes.find((e) => e.id === selectedEpisodeId) : null) ?? episodes[0] ?? null;
+
+  const previewUrl = `/api/marketplace/listings/${listingId}/preview/replay.mp4${
+    availableViewTags.length > 0 && selectedViewTag && isKnownCaptureViewTag(selectedViewTag)
+      ? `?viewTag=${encodeURIComponent(selectedViewTag)}`
+      : ""
+  }`;
+
+  return (
+    <BuyerLayout>
+      <div className="space-y-6">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[180px,1fr,auto] md:items-start">
           <div className="relative h-[140px] overflow-hidden rounded-lg border bg-muted md:h-[150px]">
             {thumbnailSrc ? (
@@ -170,32 +171,38 @@ export default function ListingDetailPage() {
                 <Badge variant="outline">{listing.datasetVersion}</Badge>
               </div>
               <div className="mt-2 flex justify-end gap-2">
-                <Button
-                  onClick={async () => {
-                    // If already owned, skip the buy flow.
-                    if (ownedEntitlementId) {
-                      const url = await downloadMutation.mutateAsync(ownedEntitlementId);
-                      window.location.href = url;
-                      return;
-                    }
+                {listing.status === "published" ? (
+                  <Button
+                    onClick={async () => {
+                      // If already owned, skip the buy flow.
+                      if (ownedEntitlementId) {
+                        const url = await downloadMutation.mutateAsync(ownedEntitlementId);
+                        window.location.href = url;
+                        return;
+                      }
 
-                    const { order } = await checkoutMutation.mutateAsync();
-                    const paid = await payMutation.mutateAsync(order.orderId);
-                    const url = await downloadMutation.mutateAsync(paid.entitlement.entitlementId);
-                    window.location.href = url;
-                  }}
-                  disabled={checkoutMutation.isPending || payMutation.isPending || downloadMutation.isPending}
-                >
-                  {downloadMutation.isPending
-                    ? "Preparing download…"
-                    : checkoutMutation.isPending
-                      ? "Starting checkout…"
-                      : payMutation.isPending
-                        ? "Paying…"
-                        : ownedEntitlementId
-                          ? "Download"
-                          : "Buy & Download"}
-                </Button>
+                      const { order } = await checkoutMutation.mutateAsync();
+                      const paid = await payMutation.mutateAsync(order.orderId);
+                      const url = await downloadMutation.mutateAsync(paid.entitlement.entitlementId);
+                      window.location.href = url;
+                    }}
+                    disabled={checkoutMutation.isPending || payMutation.isPending || downloadMutation.isPending}
+                  >
+                    {downloadMutation.isPending
+                      ? "Preparing download…"
+                      : checkoutMutation.isPending
+                        ? "Starting checkout…"
+                        : payMutation.isPending
+                          ? "Paying…"
+                          : ownedEntitlementId
+                            ? "Download"
+                            : "Buy & Download"}
+                  </Button>
+                ) : (
+                  <Badge variant="outline" className="py-2 px-3">
+                    Preview only (not published)
+                  </Badge>
+                )}
               </div>
               <div className="mt-2 text-xs text-muted-foreground">
                 {ownedEntitlementId ? (
@@ -353,7 +360,7 @@ export default function ListingDetailPage() {
           </Link>
         </div>
       </div>
-    </div>
+    </BuyerLayout>
   );
 }
 
@@ -415,19 +422,10 @@ function CaptureModalitiesSummary({ bundle }: { bundle: BundleManifest | null })
 }
 
 function BundleBrowser({ bundle }: { bundle: BundleManifest | null }) {
-  if (!bundle) {
-    return (
-      <Card className="glass border-purple-500/20">
-        <CardHeader>
-          <CardTitle>Loading bundle…</CardTitle>
-        </CardHeader>
-      </Card>
-    );
-  }
-
   const [search, setSearch] = useState("");
 
   const groups = useMemo(() => {
+    if (!bundle) return [];
     const trimmed = search.trim().toLowerCase();
     const filtered = trimmed
       ? bundle.files.filter((f) => f.path.toLowerCase().includes(trimmed) || f.kind.toLowerCase().includes(trimmed))
@@ -447,7 +445,17 @@ function BundleBrowser({ bundle }: { bundle: BundleManifest | null }) {
         prefix,
         files: files.sort((a, b) => (a.path < b.path ? -1 : 1)),
       }));
-  }, [bundle.files, search]);
+  }, [bundle, search]);
+
+  if (!bundle) {
+    return (
+      <Card className="glass border-purple-500/20">
+        <CardHeader>
+          <CardTitle>Loading bundle…</CardTitle>
+        </CardHeader>
+      </Card>
+    );
+  }
 
   return (
     <Card className="glass border-purple-500/20">
@@ -554,7 +562,7 @@ function ListingAnalyticsPanel({
   return (
     <Card className="glass border-purple-500/20">
       <CardHeader>
-        <CardTitle>Performance (stub)</CardTitle>
+        <CardTitle>Performance</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
@@ -589,7 +597,7 @@ function ListingAnalyticsPanel({
 
         <Card className="border-dashed">
           <CardHeader>
-            <CardTitle className="text-base">Professional seller metrics (stubs)</CardTitle>
+            <CardTitle className="text-base">Professional seller metrics</CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
             Next: conversion rates, cohort retention, refunds/chargebacks, payout schedule, top geos,

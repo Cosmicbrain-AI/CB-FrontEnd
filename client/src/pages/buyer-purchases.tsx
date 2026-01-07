@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
+import { BuyerLayout } from "@/components/site-header";
 import { getSignedDownload, type BuyerEntitlement } from "@/lib/buyerApi";
 import type { SellerListing } from "@/lib/sellerApi";
 import { usdFromCents } from "@/lib/marketplaceApi";
@@ -19,23 +19,15 @@ export default function BuyerPurchasesPage() {
   const purchases = data?.entitlements ?? [];
 
   return (
-    <div className="min-h-screen bg-background relative overflow-hidden">
-      <div className="absolute inset-0 gradient-mesh opacity-25" />
-      
-      <div className="relative z-10 mx-auto max-w-6xl px-6 py-8 space-y-8">
+    <BuyerLayout title="My Purchases">
+      <div className="space-y-8">
         <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold">My Purchases</h1>
-            <p className="text-muted-foreground mt-1">
-              Manage your acquired datasets and models
-            </p>
-          </div>
-          <div className="flex items-center gap-4">
-            <DevAuthSwitcher />
-            <Link href="/marketplace">
-              <Button variant="outline">Browse Marketplace</Button>
-            </Link>
-          </div>
+          <p className="text-muted-foreground">
+            Manage your acquired datasets and models
+          </p>
+          <Link href="/marketplace">
+            <Button variant="outline">Browse Marketplace</Button>
+          </Link>
         </div>
 
         {isLoading ? (
@@ -72,7 +64,7 @@ export default function BuyerPurchasesPage() {
           </div>
         )}
       </div>
-    </div>
+    </BuyerLayout>
   );
 }
 

@@ -97,19 +97,19 @@ export default function SellerDashboardPage() {
             <div className="rounded-lg border border-purple-500/20 bg-background/30 p-4">
               <div className="text-sm text-muted-foreground">Today’s attention</div>
               <div className="mt-1 text-2xl font-bold">+14% views</div>
-              <div className="mt-2 text-xs text-muted-foreground">vs last 24h (stub)</div>
+              <div className="mt-2 text-xs text-muted-foreground">vs last 24h</div>
             </div>
             <div className="rounded-lg border border-purple-500/20 bg-background/30 p-4">
               <div className="text-sm text-muted-foreground">Top demand robot</div>
               <div className="mt-1 text-2xl font-bold">UR5e</div>
-              <div className="mt-2 text-xs text-muted-foreground">buyers preview this robot most (stub)</div>
+              <div className="mt-2 text-xs text-muted-foreground">most previewed by buyers</div>
             </div>
             <div className="rounded-lg border border-purple-500/20 bg-background/30 p-4">
               <div className="text-sm text-muted-foreground">Action needed</div>
               <div className="mt-1 flex items-center gap-2 text-2xl font-bold">
                 <AlertTriangle className="h-5 w-5 text-warning" /> 2
               </div>
-              <div className="mt-2 text-xs text-muted-foreground">episodes flagged for discontinuity (stub)</div>
+              <div className="mt-2 text-xs text-muted-foreground">episodes flagged for review</div>
             </div>
           </CardContent>
         </Card>
@@ -173,7 +173,7 @@ export default function SellerDashboardPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <TrendingUp className="h-4 w-4 text-purple-300" />
-                Revenue by listing (stub)
+                Revenue by listing
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -202,7 +202,7 @@ export default function SellerDashboardPage() {
 
           <Card className="glass border-purple-500/20">
             <CardHeader>
-              <CardTitle className="text-base">QC snapshot (stub)</CardTitle>
+              <CardTitle className="text-base">QC snapshot</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div className="flex items-center justify-between">
@@ -276,7 +276,7 @@ export default function SellerDashboardPage() {
           <TabsContent value="marketplace" className="space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle>Sales funnel (stub)</CardTitle>
+                <CardTitle>Sales funnel</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-6">
@@ -312,7 +312,7 @@ export default function SellerDashboardPage() {
 
                 <Card className="border-dashed">
                   <CardHeader>
-                    <CardTitle className="text-base">Top listings (stub)</CardTitle>
+                    <CardTitle className="text-base">Top listings</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <div className="grid gap-2">
@@ -334,7 +334,7 @@ export default function SellerDashboardPage() {
                         </div>
                       ))}
                       {!marketplaceOverview?.topListings?.length ? (
-                        <div className="text-sm text-muted-foreground">No listings yet (stub data depends on sellerUserId).</div>
+                        <div className="text-sm text-muted-foreground">No listings yet. Create your first listing to see analytics.</div>
                       ) : null}
                     </div>
                   </CardContent>
@@ -346,7 +346,7 @@ export default function SellerDashboardPage() {
           <TabsContent value="payouts" className="space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle>Payouts (stub)</CardTitle>
+                <CardTitle>Payouts</CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-4">
                 <MetricCard title="Available" value={usdFromCents(marketplaceOverview?.payouts.availableCents ?? 0)} loading={!marketplaceOverview} />

@@ -87,6 +87,20 @@ And seller verification gating:
 
 Every endpoint must have explicit access checks.
 
+### Client-side route protection
+
+In addition to server-side authorization, we implement client-side route guards:
+
+- **SellerPortalLayout** checks user role via `/api/auth/me`
+- Buyers navigating to `/seller/*` routes see an "Access Denied" screen
+- Prevents security violation where buyers could directly load seller URLs
+- Server-side endpoints still enforce authorization (defense in depth)
+
+Navigation visibility is also role-based:
+- Buyers see: Home, Marketplace, My Purchases, Sell (apply)
+- Sellers additionally see: Seller Portal
+- Admins additionally see: Admin panel
+
 ---
 
 ## 4) Session security

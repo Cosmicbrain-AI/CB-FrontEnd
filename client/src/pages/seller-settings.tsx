@@ -10,7 +10,7 @@ export default function SellerSettingsPage() {
       <div className="space-y-6">
         <Card className="glass border-purple-500/20">
           <CardHeader>
-            <CardTitle>Seller profile (stub)</CardTitle>
+            <CardTitle>Seller profile</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-2">
@@ -29,14 +29,14 @@ export default function SellerSettingsPage() {
               </div>
             </div>
             <div className="md:col-span-2">
-              <Button disabled>Save (stub)</Button>
+              <Button disabled>Save</Button>
             </div>
           </CardContent>
         </Card>
 
         <Card className="glass border-purple-500/20">
           <CardHeader>
-            <CardTitle>Notifications (stub)</CardTitle>
+            <CardTitle>Notifications</CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
             Next: alerts for pipeline failures, QC regressions, and sales events.

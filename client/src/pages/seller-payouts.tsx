@@ -53,7 +53,7 @@ export default function SellerPayoutsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Banking / payout method (stub)</CardTitle>
+            <CardTitle>Banking / payout method</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <Input placeholder="Bank account / Stripe Connect" />

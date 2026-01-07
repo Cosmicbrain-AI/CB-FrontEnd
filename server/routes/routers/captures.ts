@@ -580,6 +580,42 @@ export function registerCaptureRoutes(app: Express) {
     }
   });
 
+  // Seller: delete a capture (and related videos/modalities from DB, not blob storage)
+  // Cascade: if bundle exists but no listing references it, delete both bundle and capture
+  app.delete("/api/seller/captures/:publicId", async (req, res) => {
+    try {
+      const owned = await getOwnedCapture(req, res);
+      if (!owned) {
+        return res.status(404).json({ message: "Not found" });
+      }
+
+      const { capture } = owned;
+
+      // Check if capture has a bundle
+      const bundle = await storage.getBundleByCaptureId(capture.id);
+      if (bundle) {
+        // Check if any listing references this bundle
+        const listings = await storage.listListingsBySeller(owned.sellerUserId);
+        const listingForBundle = listings.find((l) => l.bundleId === bundle.id);
+
+        if (listingForBundle) {
+          return res.status(409).json({
+            message: `Cannot delete capture with an active listing (${listingForBundle.publicId}). Delete the listing first.`,
+          });
+        }
+
+        // No listing references bundle - cascade delete: delete bundle first, then capture
+        await storage.deleteBundleById(bundle.id);
+      }
+
+      await storage.deleteCaptureById(capture.id);
+      return res.json({ ok: true });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
   // Seller: download bundle.zip for a capture (owner-only)
   app.get("/api/seller/captures/:publicId/bundle.zip", async (req, res) => {
     try {

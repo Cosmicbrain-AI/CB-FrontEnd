@@ -10,10 +10,11 @@ This doc describes how we store:
 
 ### Metadata: `STORAGE_BACKEND`
 
-We can run with either in-memory or Postgres-backed metadata storage:
+Phase I+ requires Postgres-backed metadata storage:
 
-- `STORAGE_BACKEND=memory` (default): `MemStorage` (in-process maps)
-- `STORAGE_BACKEND=db`: `DbStorage` (Postgres via Drizzle)
+- `STORAGE_BACKEND=db` (required): `DbStorage` (Postgres via Drizzle)
+
+Note: `STORAGE_BACKEND=memory` is no longer supported. The marketplace requires persistent storage.
 
 Metadata includes:
 - users (role + sellerStatus)
