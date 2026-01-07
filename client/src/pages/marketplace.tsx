@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { getListingThumbnailAlt, getListingThumbnailSrc } from "@/lib/listingThumbnails";
 import {
   Select,
   SelectContent,
@@ -131,26 +132,40 @@ function ListingCard({ listing, robots }: { listing: DatasetListing; robots: Rob
     .map((id) => robots.find((r) => r.id === id)?.name ?? id)
     .slice(0, 3);
 
+  const thumbnailSrc = getListingThumbnailSrc(listing.thumbnailKey);
+  const thumbnailAlt = getListingThumbnailAlt({ title: listing.title, thumbnailKey: listing.thumbnailKey });
+
   return (
     <Card className="glass border-purple-500/20 overflow-hidden">
-      <CardHeader>
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <CardTitle className="text-lg">{listing.title}</CardTitle>
-            <div className="text-sm text-muted-foreground">{listing.subtitle}</div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              by <span className="font-medium">{listing.sellerName}</span> • updated {formatDate(listing.updatedAt)}
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="text-lg font-bold">{usdFromCents(listing.priceCents)}</div>
-            <Badge variant={listing.qcTier === "Validated" ? "secondary" : "outline"}>
-              {listing.qcTier}
-            </Badge>
+      <div className="grid grid-cols-1 md:grid-cols-[180px,1fr]">
+        <div className="relative h-[140px] w-full overflow-hidden bg-muted md:h-full">
+          {thumbnailSrc ? (
+            <img src={thumbnailSrc} alt={thumbnailAlt} className="h-full w-full object-cover" />
+          ) : (
+            <div className="h-full w-full bg-gradient-to-br from-purple-500/10 to-violet-500/10" />
+          )}
+          <div className="absolute left-3 top-3">
+            <Badge variant={listing.qcTier === "Validated" ? "secondary" : "outline"}>{listing.qcTier}</Badge>
           </div>
         </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
+
+        <div>
+          <CardHeader>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <CardTitle className="text-lg">{listing.title}</CardTitle>
+                <div className="text-sm text-muted-foreground">{listing.subtitle}</div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  by <span className="font-medium">{listing.sellerName}</span> • updated {formatDate(listing.updatedAt)}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-lg font-bold">{usdFromCents(listing.priceCents)}</div>
+                <Badge variant="outline">{listing.datasetVersion}</Badge>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
         <div className="text-sm text-muted-foreground line-clamp-2">{listing.description}</div>
 
         <div className="flex flex-wrap gap-2">
@@ -186,7 +201,9 @@ function ListingCard({ listing, robots }: { listing: DatasetListing; robots: Rob
             <Button>Open</Button>
           </Link>
         </div>
-      </CardContent>
+          </CardContent>
+        </div>
+      </div>
     </Card>
   );
 }

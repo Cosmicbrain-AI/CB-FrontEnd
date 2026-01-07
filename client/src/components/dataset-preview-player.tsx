@@ -9,13 +9,15 @@ type Props = {
   listingId: string;
   robots: RobotSpec[];
   episode: EpisodeSummary;
+  /** Optional override for the preview video URL (e.g. capture multi-view selection). */
+  previewUrl?: string;
 };
 
 function percent(v: number) {
   return `${Math.round(v * 100)}%`;
 }
 
-export function DatasetPreviewPlayer({ listingId, robots, episode }: Props) {
+export function DatasetPreviewPlayer({ listingId, robots, episode, previewUrl }: Props) {
   const [robotId, setRobotId] = useState(episode.validations[0]?.robotId ?? robots[0]?.id ?? "");
   const validation = useMemo(
     () => episode.validations.find((v) => v.robotId === robotId) ?? episode.validations[0],
@@ -24,7 +26,7 @@ export function DatasetPreviewPlayer({ listingId, robots, episode }: Props) {
 
   const robot = robots.find((r) => r.id === robotId);
 
-  const replayUrl = `/api/marketplace/listings/${listingId}/preview/replay.mp4`;
+  const replayUrl = previewUrl ?? `/api/marketplace/listings/${listingId}/preview/replay.mp4`;
 
   return (
     <Card>

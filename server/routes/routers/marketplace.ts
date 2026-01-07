@@ -13,6 +13,7 @@ import {
   listPublishedDatasetListings,
 } from "../../marketplace/dbMarketplace";
 import { getEpisodesForListing } from "../../marketplace/episodes";
+import { isKnownCaptureViewTag } from "@shared/taxonomy";
 
 export function registerMarketplaceRoutes(app: Express) {
   // Marketplace listing browse
@@ -48,6 +49,12 @@ export function registerMarketplaceRoutes(app: Express) {
   // This powers the Buyer preview viewer.
   app.get("/api/marketplace/listings/:listingId/preview/replay.mp4", async (req, res) => {
     try {
+      const requestedViewTagRaw = req.query.viewTag;
+      const requestedViewTag =
+        typeof requestedViewTagRaw === "string" && requestedViewTagRaw.trim()
+          ? requestedViewTagRaw.trim()
+          : null;
+
       const listing = await storage.getListingByPublicId(req.params.listingId);
       if (!listing) return res.status(404).json({ message: "Not found" });
       const bundle = await storage.getBundle(listing.bundleId);
@@ -61,7 +68,11 @@ export function registerMarketplaceRoutes(app: Express) {
         const capture = await storage.getCaptureById((bundle as any).captureId);
         if (!capture) return res.status(404).json({ message: "Not found" });
         const cvs = await storage.listCaptureVideos(capture.id);
-        const preferred = cvs.find((v) => v.viewTag === "pov") ?? cvs[0] ?? null;
+        const preferredByView =
+          requestedViewTag && isKnownCaptureViewTag(requestedViewTag)
+            ? cvs.find((v) => v.viewTag === requestedViewTag) ?? null
+            : null;
+        const preferred = preferredByView ?? cvs.find((v) => v.viewTag === "pov") ?? cvs[0] ?? null;
         if (!preferred) return res.status(404).json({ message: "No videos" });
 
         const video = await storage.getVideo(preferred.videoId);

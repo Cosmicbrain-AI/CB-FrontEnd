@@ -1,9 +1,11 @@
+import { useMemo, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { Link, useRoute } from "wouter";
 import { useMutation } from "@tanstack/react-query";
+import { Download, Film, ShoppingCart } from "lucide-react";
 
 import type { BundleManifest, DatasetListing, ListingAnalytics } from "@shared/marketplace";
+import { CAPTURE_VIEWS, isKnownCaptureViewTag } from "@shared/taxonomy";
 import { DevAuthSwitcher } from "@/components/dev-auth-switcher";
 import { DatasetPreviewPlayer } from "@/components/dataset-preview-player";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   ChartContainer,
   ChartTooltip,
@@ -28,6 +31,7 @@ import {
 } from "@/lib/marketplaceApi";
 import { getSignedDownload, payOrder, startCheckout } from "@/lib/buyerApi";
 import { queryClient } from "@/lib/queryClient";
+import { getListingThumbnailAlt, getListingThumbnailSrc } from "@/lib/listingThumbnails";
 
 export default function ListingDetailPage() {
   const [match, params] = useRoute("/marketplace/listing/:listingId");
@@ -53,6 +57,16 @@ export default function ListingDetailPage() {
     queryKey: [`/api/marketplace/listings/${listingId}/analytics`],
   });
 
+  // Optional (buyer-auth only): if user is signed in, use purchases to determine ownership.
+  // This lets the listing page show a “Download” CTA instead of “Buy” for owned listings.
+  const { data: purchasesResp } = useQuery<{
+    entitlements: { entitlement: { entitlementId: string }; listing: { publicId: string } | null }[]
+  }>({
+    enabled: true,
+    queryKey: ["/api/me/purchases"],
+    retry: false,
+  });
+
   if (!listingId) {
     return (
       <div className="relative min-h-screen overflow-hidden p-6">
@@ -70,13 +84,34 @@ export default function ListingDetailPage() {
 
   const listing = listingResp?.listing ?? null;
   const bundle = bundleResp?.bundle ?? null;
+  const ownedEntitlementId =
+    purchasesResp?.entitlements?.find((e) => e.listing?.publicId === listingId)?.entitlement?.entitlementId ?? null;
+
+  const thumbnailSrc = getListingThumbnailSrc(listing?.thumbnailKey);
+  const thumbnailAlt = getListingThumbnailAlt({ title: listing?.title, thumbnailKey: listing?.thumbnailKey });
   const episodes = episodesResp?.episodes ?? [];
   const robots = episodesResp?.robots ?? [];
   const analytics = analyticsResp?.analytics ?? null;
 
+  const [selectedViewTag, setSelectedViewTag] = useState<string>("pov");
+
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
   const selectedEpisode =
     (selectedEpisodeId ? episodes.find((e) => e.id === selectedEpisodeId) : null) ?? episodes[0] ?? null;
+
+  const availableViewTags = useMemo(() => getCaptureViewTagsFromBundle(bundle), [bundle]);
+  useEffect(() => {
+    if (!availableViewTags.length) return;
+    if (!availableViewTags.includes(selectedViewTag)) {
+      setSelectedViewTag(availableViewTags[0]);
+    }
+  }, [availableViewTags, selectedViewTag]);
+
+  const previewUrl = useQueryPreviewUrl({
+    listingId,
+    viewTag: selectedViewTag,
+    enabled: availableViewTags.length > 0,
+  });
 
   const checkoutMutation = useMutation({
     mutationFn: async () => {
@@ -107,7 +142,15 @@ export default function ListingDetailPage() {
       <div className="relative mx-auto max-w-6xl space-y-6">
         <DevAuthSwitcher />
 
-        <div className="flex items-center justify-between">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[180px,1fr,auto] md:items-start">
+          <div className="relative h-[140px] overflow-hidden rounded-lg border bg-muted md:h-[150px]">
+            {thumbnailSrc ? (
+              <img src={thumbnailSrc} alt={thumbnailAlt} className="h-full w-full object-cover" />
+            ) : (
+              <div className="h-full w-full bg-gradient-to-br from-purple-500/10 to-violet-500/10" />
+            )}
+          </div>
+
           <div className="space-y-1">
             <div className="text-sm text-muted-foreground">Marketplace / Listing</div>
             <h1 className="text-2xl font-bold">{listing?.title ?? listingId}</h1>
@@ -129,6 +172,13 @@ export default function ListingDetailPage() {
               <div className="mt-2 flex justify-end gap-2">
                 <Button
                   onClick={async () => {
+                    // If already owned, skip the buy flow.
+                    if (ownedEntitlementId) {
+                      const url = await downloadMutation.mutateAsync(ownedEntitlementId);
+                      window.location.href = url;
+                      return;
+                    }
+
                     const { order } = await checkoutMutation.mutateAsync();
                     const paid = await payMutation.mutateAsync(order.orderId);
                     const url = await downloadMutation.mutateAsync(paid.entitlement.entitlementId);
@@ -136,14 +186,27 @@ export default function ListingDetailPage() {
                   }}
                   disabled={checkoutMutation.isPending || payMutation.isPending || downloadMutation.isPending}
                 >
-                  {checkoutMutation.isPending
-                    ? "Starting checkout…"
-                    : payMutation.isPending
-                      ? "Paying…"
-                      : downloadMutation.isPending
-                        ? "Preparing download…"
-                        : "Buy & Download"}
+                  {downloadMutation.isPending
+                    ? "Preparing download…"
+                    : checkoutMutation.isPending
+                      ? "Starting checkout…"
+                      : payMutation.isPending
+                        ? "Paying…"
+                        : ownedEntitlementId
+                          ? "Download"
+                          : "Buy & Download"}
                 </Button>
+              </div>
+              <div className="mt-2 text-xs text-muted-foreground">
+                {ownedEntitlementId ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Download className="h-3 w-3" /> Owned
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-2">
+                    <ShoppingCart className="h-3 w-3" /> Secure checkout (demo)
+                  </span>
+                )}
               </div>
             </div>
           ) : null}
@@ -180,9 +243,45 @@ export default function ListingDetailPage() {
               </Card>
             ) : null}
 
+            {availableViewTags.length ? (
+              <Card className="glass border-purple-500/20">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Film className="h-4 w-4 text-purple-400" />
+                    Preview selection
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium">View</div>
+                    <Select value={selectedViewTag} onValueChange={setSelectedViewTag}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(availableViewTags.length ? availableViewTags : CAPTURE_VIEWS).map((tag) => (
+                          <SelectItem key={tag} value={tag}>
+                            {tag}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <div className="text-xs text-muted-foreground">
+                      For capture-based listings, previews can be switched by camera viewpoint.
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium">Capture modalities</div>
+                    <CaptureModalitiesSummary bundle={bundle} />
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+
             {selectedEpisode ? (
               <div className="glass rounded-lg border border-purple-500/20 p-1">
-                <DatasetPreviewPlayer listingId={listingId} robots={robots} episode={selectedEpisode} />
+                <DatasetPreviewPlayer listingId={listingId} robots={robots} episode={selectedEpisode} previewUrl={previewUrl} />
               </div>
             ) : (
               <Card className="glass border-purple-500/20">
@@ -258,6 +357,63 @@ export default function ListingDetailPage() {
   );
 }
 
+function useQueryPreviewUrl(input: { listingId: string; viewTag: string; enabled: boolean }): string {
+  const base = `/api/marketplace/listings/${input.listingId}/preview/replay.mp4`;
+  if (!input.enabled) return base;
+  if (!input.viewTag || !isKnownCaptureViewTag(input.viewTag)) return base;
+  return `${base}?viewTag=${encodeURIComponent(input.viewTag)}`;
+}
+
+function getCaptureViewTagsFromBundle(bundle: BundleManifest | null): string[] {
+  if (!bundle) return [];
+
+  const tags = new Set<string>();
+  for (const f of bundle.files) {
+    if (!f.path.startsWith("capture/videos/")) continue;
+    const filename = f.path.split("/").pop() ?? "";
+    // Example: <videoPublicId>__pov.mp4
+    const m = filename.match(/__([a-z0-9_\-]+)\.[a-z0-9]+$/i);
+    if (m?.[1]) tags.add(m[1]);
+  }
+
+  // Preserve canonical ordering when possible.
+  const ordered = CAPTURE_VIEWS.filter((t) => tags.has(t));
+  const extras = Array.from(tags)
+    .filter((t): t is (typeof CAPTURE_VIEWS)[number] => isKnownCaptureViewTag(t) && !ordered.includes(t))
+    .sort();
+
+  return [...ordered, ...extras];
+}
+
+function CaptureModalitiesSummary({ bundle }: { bundle: BundleManifest | null }) {
+  const modalities = useMemo(() => {
+    if (!bundle) return { glove: false, handPose: false, calibration: false, other: 0 };
+    let glove = false;
+    let handPose = false;
+    let calibration = false;
+    let other = 0;
+
+    for (const f of bundle.files) {
+      if (!f.path.startsWith("capture/modalities/")) continue;
+      if (f.path.includes("/glove/")) glove = true;
+      else if (f.path.includes("/hand_pose/")) handPose = true;
+      else if (f.path.includes("/calibration/")) calibration = true;
+      else other += 1;
+    }
+    return { glove, handPose, calibration, other };
+  }, [bundle]);
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Badge variant={modalities.glove ? "secondary" : "outline"}>glove csv</Badge>
+      <Badge variant={modalities.handPose ? "secondary" : "outline"}>hand pose npz</Badge>
+      <Badge variant={modalities.calibration ? "secondary" : "outline"}>calibration</Badge>
+      {modalities.other ? <Badge variant="outline">other +{modalities.other}</Badge> : null}
+      {!bundle ? <span className="text-xs text-muted-foreground">Loading…</span> : null}
+    </div>
+  );
+}
+
 function BundleBrowser({ bundle }: { bundle: BundleManifest | null }) {
   if (!bundle) {
     return (
@@ -269,36 +425,87 @@ function BundleBrowser({ bundle }: { bundle: BundleManifest | null }) {
     );
   }
 
+  const [search, setSearch] = useState("");
+
+  const groups = useMemo(() => {
+    const trimmed = search.trim().toLowerCase();
+    const filtered = trimmed
+      ? bundle.files.filter((f) => f.path.toLowerCase().includes(trimmed) || f.kind.toLowerCase().includes(trimmed))
+      : bundle.files;
+
+    const byPrefix = new Map<string, typeof filtered>();
+    for (const f of filtered) {
+      const prefix = f.path.split("/")[0] ?? "root";
+      const arr = byPrefix.get(prefix) ?? [];
+      arr.push(f);
+      byPrefix.set(prefix, arr);
+    }
+
+    return Array.from(byPrefix.entries())
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([prefix, files]) => ({
+        prefix,
+        files: files.sort((a, b) => (a.path < b.path ? -1 : 1)),
+      }));
+  }, [bundle.files, search]);
+
   return (
     <Card className="glass border-purple-500/20">
       <CardHeader>
-        <CardTitle>Bundle Browser</CardTitle>
+        <CardTitle className="flex items-center justify-between">
+          <span>Bundle Browser</span>
+          <Badge variant="outline">{bundle.files.length} files</Badge>
+        </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="text-sm text-muted-foreground">
-          Version <span className="font-mono">{bundle.version}</span> • Files: {bundle.files.length}
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="text-sm text-muted-foreground">
+            Version <span className="font-mono">{bundle.version}</span> • Total size {(bundle.totalBytes / 1_000_000).toFixed(1)} MB
+          </div>
+          <div className="w-full md:w-[320px]">
+            <input
+              className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter files (path or kind)…"
+            />
+          </div>
         </div>
 
         <ScrollArea className="h-[420px] rounded-lg border">
           <div className="p-3">
-            <div className="grid gap-2">
-              {bundle.files.map((f) => (
-                <div key={f.path} className="flex items-center justify-between rounded border p-2 text-sm">
-                  <div className="min-w-0">
-                    <div className="truncate font-mono">{f.path}</div>
-                    <div className="text-xs text-muted-foreground">sha256: {f.checksumSha256}</div>
+            <div className="space-y-4">
+              {groups.map((g) => (
+                <div key={g.prefix} className="rounded-lg border">
+                  <div className="flex items-center justify-between border-b px-3 py-2">
+                    <div className="font-mono text-sm">{g.prefix}/</div>
+                    <Badge variant="outline">{g.files.length}</Badge>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">{f.kind}</Badge>
-                    <span className="w-[120px] text-right font-mono text-xs text-muted-foreground">
-                      {(f.bytes / 1_000_000).toFixed(1)} MB
-                    </span>
-                    <Button size="sm" variant="outline" disabled>
-                      Download
-                    </Button>
+                  <div className="grid gap-2 p-3">
+                    {g.files.map((f) => (
+                      <div key={f.path} className="flex items-center justify-between rounded border p-2 text-sm">
+                        <div className="min-w-0">
+                          <div className="truncate font-mono">{f.path}</div>
+                          <div className="text-xs text-muted-foreground">sha256: {f.checksumSha256}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline">{f.kind}</Badge>
+                          <span className="w-[120px] text-right font-mono text-xs text-muted-foreground">
+                            {(f.bytes / 1_000_000).toFixed(1)} MB
+                          </span>
+                          <Button size="sm" variant="outline" disabled>
+                            Download
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               ))}
+
+              {!groups.length ? (
+                <div className="py-8 text-center text-sm text-muted-foreground">No files match that filter.</div>
+              ) : null}
             </div>
           </div>
         </ScrollArea>
