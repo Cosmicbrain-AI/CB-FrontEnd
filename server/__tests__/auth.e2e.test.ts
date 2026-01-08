@@ -274,6 +274,16 @@ describe("E2E (SuperTokens session + DB): supplier-to-buyer loop", () => {
       expect(typeof res.body.bundle.blobKey).toBe("string");
     }
 
+    // 7b) Seller can see the newly created bundle in the Asset Library bundles endpoint
+    {
+      const res = await seller.get("/api/seller/bundles").set(ST_HEADERS);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body.bundles)).toBe(true);
+      const match = (res.body.bundles as any[]).find((b) => b.capturePublicId === capturePublicId);
+      expect(match).toBeTruthy();
+      expect(match.sourceType).toBe("capture_raw");
+    }
+
     // 8) Seller creates + publishes listing
     let listingPublicId: string;
     {

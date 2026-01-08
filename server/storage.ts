@@ -41,7 +41,7 @@ import {
 } from "@shared/schema";
 import type { InsertSellerApplication, InsertUser, SellerApplication, User } from "@shared/schema";
 import { getDb } from "./db";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
 
 type StorageBackend = "memory" | "db";
 
@@ -112,6 +112,23 @@ export interface IStorage {
   getBundleByCaptureId(captureDbId: number): Promise<Bundle | undefined>;
   updateBundleById(id: number, updates: Partial<Bundle>): Promise<Bundle | undefined>;
   deleteBundleById(id: number): Promise<void>;
+
+  /**
+   * Seller Asset Library helper: list bundle records owned by a seller.
+   *
+   * Bundles do not directly store ownerUserId; ownership is derived via:
+   * - run_processed: processing_runs.ownerUserId
+   * - capture_raw: captures.sellerUserId
+   */
+  listBundlesBySellerUserId(sellerUserId: string): Promise<
+    Array<
+      Bundle & {
+        runRunId: string | null;
+        capturePublicId: string | null;
+        captureTitle: string | null;
+      }
+    >
+  >;
 
   createListing(listing: InsertListing): Promise<Listing>;
   updateListingById(id: number, updates: Partial<Listing>): Promise<Listing | undefined>;
@@ -582,6 +599,43 @@ export class MemStorage implements IStorage {
 
   async deleteBundleById(id: number): Promise<void> {
     this.bundles.delete(id);
+  }
+
+  async listBundlesBySellerUserId(sellerUserId: string): Promise<
+    Array<
+      Bundle & {
+        runRunId: string | null;
+        capturePublicId: string | null;
+        captureTitle: string | null;
+      }
+    >
+  > {
+    const rows = Array.from(this.bundles.values())
+      .map((b) => {
+        const run = b.runId ? this.processingRuns.get(b.runId) ?? null : null;
+        const capture = b.captureId ? this.captures.get(b.captureId) ?? null : null;
+
+        const ownedBySeller =
+          (run && run.ownerUserId === sellerUserId) || (capture && capture.sellerUserId === sellerUserId);
+
+        if (!ownedBySeller) return null;
+
+        return {
+          ...b,
+          runRunId: run?.runId ?? null,
+          capturePublicId: capture?.publicId ?? null,
+          captureTitle: capture?.title ?? null,
+        };
+      })
+      .filter(Boolean) as Array<
+      Bundle & {
+        runRunId: string | null;
+        capturePublicId: string | null;
+        captureTitle: string | null;
+      }
+    >;
+
+    return rows.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
   async createListing(insertListing: InsertListing): Promise<Listing> {
@@ -1201,6 +1255,44 @@ export class DbStorage implements IStorage {
   async deleteBundleById(id: number): Promise<void> {
     const db = getDb();
     await db.delete(bundles).where(eq(bundles.id, id));
+  }
+
+  async listBundlesBySellerUserId(sellerUserId: string): Promise<
+    Array<
+      Bundle & {
+        runRunId: string | null;
+        capturePublicId: string | null;
+        captureTitle: string | null;
+      }
+    >
+  > {
+    const db = getDb();
+
+    // A bundle can be either run-derived or capture-derived, so we use left joins.
+    const rows = await db
+      .select({
+        bundle: bundles,
+        runRunId: processingRuns.runId,
+        capturePublicId: captures.publicId,
+        captureTitle: captures.title,
+      })
+      .from(bundles)
+      .leftJoin(processingRuns, eq(bundles.runId, processingRuns.id))
+      .leftJoin(captures, eq(bundles.captureId, captures.id))
+      .where(
+        or(
+          and(isNotNull(bundles.runId), eq(processingRuns.ownerUserId, sellerUserId)),
+          and(isNotNull(bundles.captureId), eq(captures.sellerUserId, sellerUserId)),
+        ),
+      )
+      .orderBy(desc(bundles.createdAt));
+
+    return rows.map((r) => ({
+      ...(r.bundle as any),
+      runRunId: r.runRunId ?? null,
+      capturePublicId: r.capturePublicId ?? null,
+      captureTitle: r.captureTitle ?? null,
+    }));
   }
 
   async createListing(insertListing: InsertListing): Promise<Listing> {

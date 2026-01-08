@@ -13,6 +13,12 @@ export type SellerBundle = {
   createdAt: string;
 };
 
+export type SellerBundleRow = SellerBundle & {
+  runRunId: string | null;
+  capturePublicId: string | null;
+  captureTitle: string | null;
+};
+
 export type SellerRun = {
   id: number;
   runId: string;
@@ -284,4 +290,19 @@ export async function importVideosFromPresignedGet(input: {
   return (await res.json()) as {
     results: Array<{ ok: boolean; video?: SellerVideo; url?: string; status?: number; message?: string }>;
   };
+}
+
+export async function listSellerBundles() {
+  const res = await apiRequest("GET", "/api/seller/bundles");
+  return (await res.json()) as { bundles: SellerBundleRow[] };
+}
+
+export function getSellerBundleDownloadUrl(bundle: SellerBundleRow): string | null {
+  if (bundle.sourceType === "capture_raw" && bundle.capturePublicId) {
+    return withDevAuthQuery(`/api/seller/captures/${bundle.capturePublicId}/bundle.zip`);
+  }
+  if (bundle.runRunId) {
+    return withDevAuthQuery(`/api/seller/runs/${bundle.runRunId}/bundle.zip`);
+  }
+  return null;
 }

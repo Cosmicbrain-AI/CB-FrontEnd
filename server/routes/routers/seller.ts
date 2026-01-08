@@ -194,6 +194,19 @@ export function registerSellerRoutes(app: Express) {
     }
   });
 
+  // Seller: list Bundles (Asset Library)
+  // Returns both run_processed and capture_raw bundles that are owned by the seller.
+  app.get("/api/seller/bundles", async (req, res) => {
+    try {
+      const { sellerUserId } = await requireApprovedSeller(req, res);
+      const bundles = await storage.listBundlesBySellerUserId(sellerUserId);
+      return res.json({ bundles });
+    } catch (error) {
+      const status = (error as any)?.status ?? 500;
+      return res.status(status).json({ message: getErrorMessage(error) });
+    }
+  });
+
   // Seller: run details + key artifacts
   app.get("/api/seller/runs/:runId", async (req, res) => {
     try {

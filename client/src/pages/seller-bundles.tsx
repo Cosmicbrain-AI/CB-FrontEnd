@@ -43,8 +43,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-import type { SellerListing, SellerRun, SellerCapture } from "@/lib/sellerApi";
-import { createListingFromRun, deleteCapture } from "@/lib/sellerApi";
+import type { SellerBundleRow, SellerListing, SellerRun, SellerCapture } from "@/lib/sellerApi";
+import {
+  createListingFromCapture,
+  createListingFromRun,
+  deleteCapture,
+  getSellerBundleDownloadUrl,
+  listSellerBundles,
+} from "@/lib/sellerApi";
 import type { ProcessingJob, Video } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -206,11 +212,18 @@ export default function SellerAssetLibraryPage() {
     queryKey: ["/api/seller/listings"],
   });
 
+  const { data: bundlesResp } = useQuery<{ bundles: SellerBundleRow[] }>({
+    queryKey: ["/api/seller/bundles"],
+    queryFn: async () => listSellerBundles(),
+    refetchInterval: 2000,
+    retry: false,
+  });
+
   const videos = videosResp?.videos ?? [];
   const runs = runsResp?.runs ?? [];
   const captures = capturesResp?.captures ?? [];
   const listings = listingsResp?.listings ?? [];
-  const bundles = listings.filter((l) => l.status === "published");
+  const bundles = bundlesResp?.bundles ?? [];
 
   // --- Derived data ---
   const jobsByVideoId = useMemo(() => {
@@ -254,10 +267,40 @@ export default function SellerAssetLibraryPage() {
   const filteredBundles = useMemo(() => {
     if (!searchQuery.trim()) return bundles;
     const q = searchQuery.toLowerCase();
-    return bundles.filter(
-      (b) => b.title.toLowerCase().includes(q) || b.publicId.toLowerCase().includes(q)
-    );
+    return bundles.filter((b) => {
+      const label =
+        b.sourceType === "capture_raw"
+          ? `raw ${b.captureTitle ?? b.capturePublicId ?? "capture"}`
+          : `run ${b.runRunId ?? ""}`;
+      return (
+        label.toLowerCase().includes(q) ||
+        String(b.id).includes(q) ||
+        String(b.version ?? "").toLowerCase().includes(q)
+      );
+    });
   }, [bundles, searchQuery]);
+
+  const createListingFromBundleMutation = useMutation({
+    mutationFn: async (bundle: SellerBundleRow) => {
+      if (bundle.sourceType === "capture_raw") {
+        if (!bundle.capturePublicId) throw new Error("capturePublicId missing");
+        return await createListingFromCapture({ capturePublicId: bundle.capturePublicId });
+      }
+      if (!bundle.runRunId) throw new Error("runId missing");
+      return await createListingFromRun({ runId: bundle.runRunId });
+    },
+    onSuccess: async (data) => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/seller/listings"] });
+      toast({
+        title: "Draft created",
+        description: "We created a draft listing. Next: add details and publish.",
+      });
+      setLocation(`/seller/listings/${data.listing.publicId}/edit`);
+    },
+    onError: (e: Error) => {
+      toast({ title: "Failed to create listing", description: e.message, variant: "destructive" });
+    },
+  });
 
   // --- Mutations ---
   const startProcessingMutation = useMutation({
@@ -780,8 +823,8 @@ export default function SellerAssetLibraryPage() {
                 {filteredBundles.length === 0 ? (
                   <div className="py-12 text-center text-muted-foreground">
                     <Package className="mx-auto h-12 w-12 mb-4 opacity-50" />
-                    <p className="font-medium">No published bundles yet</p>
-                    <p className="text-sm">Create and publish a listing to see it here</p>
+                    <p className="font-medium">No bundles yet</p>
+                    <p className="text-sm">Generate a raw capture bundle or process a video into a run bundle.</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -795,20 +838,46 @@ export default function SellerAssetLibraryPage() {
                             <Boxes className="h-6 w-6 text-blue-400" />
                           </div>
                           <div>
-                            <div className="font-medium">{bundle.title}</div>
+                            <div className="font-medium">
+                              {bundle.sourceType === "capture_raw"
+                                ? `Raw capture bundle${bundle.captureTitle ? ` • ${bundle.captureTitle}` : ""}`
+                                : `Run bundle${bundle.runRunId ? ` • ${bundle.runRunId}` : ""}`}
+                            </div>
                             <div className="text-xs text-muted-foreground">
-                              {bundle.datasetVersion} • {bundle.publicId}
+                              {bundle.version} • bundleId {bundle.id}
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="secondary">{bundle.status}</Badge>
-                          <Link href={`/marketplace/listing/${bundle.publicId}`}>
-                            <Button variant="outline" size="sm">
-                              <FolderOpen className="mr-2 h-4 w-4" />
-                              View Listing
-                            </Button>
-                          </Link>
+                        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                          {(() => {
+                            const url = getSellerBundleDownloadUrl(bundle);
+                            return url ? (
+                              <a href={url}>
+                                <Button variant="outline" size="sm">Download</Button>
+                              </a>
+                            ) : null;
+                          })()}
+
+                          <Button
+                            size="sm"
+                            onClick={() => createListingFromBundleMutation.mutate(bundle)}
+                            disabled={createListingFromBundleMutation.isPending}
+                          >
+                            {createListingFromBundleMutation.isPending ? "Creating…" : "Create Listing"}
+                          </Button>
+
+                          {(() => {
+                            const listing = listings.find((l) => l.bundleId === bundle.id) ?? null;
+                            if (!listing) return null;
+                            return (
+                              <Link href={`/seller/listings/${listing.publicId}/edit`}>
+                                <Button variant="outline" size="sm">
+                                  <FolderOpen className="mr-2 h-4 w-4" />
+                                  Open Listing
+                                </Button>
+                              </Link>
+                            );
+                          })()}
                         </div>
                       </div>
                     ))}
